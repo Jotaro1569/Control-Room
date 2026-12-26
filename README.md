@@ -102,6 +102,10 @@ docs/             the guides, which the app shows too
 tests/            the automated tests
 ```
 
+## Licence
+
+Control Room is free to use, change and share under the [MIT License](LICENSE). The parts below come from other people and keep their own licences.
+
 The hook shapes, stock phrases and writing checks are adapted from [instagram-agent-skill](https://github.com/Jakeschincariol/instagram-agent-skill) by Jake Schincariol, under the [MIT License](licenses/instagram-agent-skill-MIT.txt).
 
 The easing curves and the rule that nothing stays hidden if an animation can't run follow the notes in MotionSites' Web Builder skill, under the [MIT License](licenses/MotionSites-MIT.txt). None of its designs, prompts or media are used.
