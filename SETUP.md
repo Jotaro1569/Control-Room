@@ -9,7 +9,9 @@ Control Room runs on your PC and opens in your browser. It reads your YouTube an
 
 **Coming from 1.0?** Press **Refresh** once on each channel, so the app can read your page's name and bio.
 
-**Want the old look back?** Close the app and extract the 1.1 zip over the same folder in the same way. Both versions use the same data, so nothing is lost either way.
+**Want the version before back?** Close the app and extract the 1.2 zip over the same folder in the same way. All versions use the same data, so nothing is lost either way.
+
+What's new is in [CHANGELOG.md](CHANGELOG.md).
 
 ## 1. Start it (2 minutes)
 
@@ -30,29 +32,23 @@ The chat uses the Claude Code you already have, signed in to your own plan. It c
 
 ## 3. Connect YouTube (about 10 minutes, once)
 
-You make your own free Google sign-in, so no other company sits in between.
+You make your own free Google sign-in, so no other company sits in between. Every click is in **[Connect YouTube](docs/connect-youtube.md)**.
 
-1. Open https://console.cloud.google.com/auth/overview/personal with the Google account that owns your channel.
-2. Create the app there and pick **Desktop app**. Google's terms on that page are yours to read and accept.
-3. Press **Download JSON**. Google shows the secret only once, so download it before you close the box.
-4. Keep the same project selected at the top of the page, and press **Enable** on each of these:
-   - https://console.cloud.google.com/apis/library/youtube.googleapis.com
-   - https://console.cloud.google.com/apis/library/youtubeanalytics.googleapis.com
-   - https://console.cloud.google.com/apis/library/youtubereporting.googleapis.com
-5. In Control Room, open **Connections**, press **Choose the JSON file** and pick the file. Then delete the copy in Downloads. Never put that file in this folder or on GitHub.
-6. Press **Sign in with Google** and choose your channel. Leave the boxes ticked.
-7. For a second channel, press **Sign in with Google** again and choose the other one.
+In short: make a **Desktop app** sign-in on [Google's page for personal apps](https://console.cloud.google.com/auth/overview/personal), download the JSON file, enable the three YouTube services, then give the file to Control Room under **Connections** and sign in.
 
-**Pick the personal page, not the normal one.** With the normal "External" type in testing, Google signs you out every 7 days. The personal type doesn't, but only the Google account that made it can use it. If your two channels are on two different Google accounts, make one of these for each account: connect the first channel, use **Replace the file**, then connect the second.
+## 4. Connect Instagram (once)
 
-## 4. Connect Instagram
+You make a small free app on Meta's site, and it gives you a token to paste. Every click, with drawings and what to do when something looks different, is in **[Connect Instagram](docs/connect-instagram.md)**.
 
-You need a token from your Meta app. Once you have it:
+In short: make the account professional, add it to a business portfolio, make a Meta app, give it four permissions (`instagram_basic`, `instagram_manage_insights`, `instagram_manage_comments`, `instagram_content_publish`), generate a token, and paste it under **Connections**. Paste it only there: a token works like a password.
 
-1. In Control Room, open **Connections**, paste it under Instagram and press **Connect**.
-2. Paste it only there. A token works like a password, so never put it in a chat.
+## 5. Use it on your phone (optional)
 
-It needs these permissions: `instagram_basic`, `instagram_manage_insights`, `instagram_manage_comments`, `instagram_content_publish`. The older Instagram sign-in calls them `instagram_business_...`, and that works too.
+Open **Connections**, turn on phone access and scan the code. How it works, what a phone may do and what to check when it doesn't open is in **[Use Control Room on your phone](docs/use-on-your-phone.md)**.
+
+Use it at home or on your own hotspot, not on hostel, college or café Wi-Fi, and never forward it to the internet.
+
+All three guides open inside the app too, from Connections.
 
 ## What you'll see, and when
 
@@ -115,18 +111,20 @@ The numbers Claude reads go to Anthropic, like anything you type to Claude.
 
 - Everything is in `%LOCALAPPDATA%\ControlRoom`, not in the app folder. A newer version of the app keeps your data.
 - Sign-ins are encrypted by Windows for your user account. They never appear in the page, the chat or the log.
-- The app answers only on this PC (127.0.0.1), and only in the browser window it opened.
+- The app answers only on this PC (127.0.0.1), and only in the browser window it opened. If you turn on phone access, it also answers the phones you paired, on your own network.
 - **Disconnect** in Connections deletes a channel's sign-in and all its numbers.
 - To remove everything, disconnect your channels, close the app and delete both folders.
 
 ## If something goes wrong
 
+- **Too dark or too bright:** press the sun in the top bar and pick Bright, Soft or Dim.
 - **You'd rather have no animation:** turn off **Animation effects** in Windows, under Settings, Accessibility, Visual effects. The app follows that setting.
 - **"Claude just changed this script":** Claude saved while you were typing. You're looking at its version, and **Undo Claude's changes** brings yours back.
 - **"Open it from the start file":** the app was restarted. Double-click Start Control Room again.
-- **An API "isn't turned on":** go back to step 4 under YouTube and check the project name at the top of Google's page.
+- **An API "isn't turned on":** open the YouTube guide, go to Part 2 and check the project name at the top of Google's page.
 - **Google says access is blocked:** you signed in with a different Google account from the one that made the app.
-- **The Instagram token ended:** generate a new one and paste it in Connections.
+- **The Instagram token ended:** generate a new one (Part 5 of the Instagram guide) and paste it in Connections.
+- **The phone can't open it:** the phone guide has the three usual reasons.
 - **Anything else:** the log is `%LOCALAPPDATA%\ControlRoom\control-room.log`. It has no passwords or tokens in it.
 
 ## Credits

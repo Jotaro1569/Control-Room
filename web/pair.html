@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Pair this phone</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/notice.css">
+<script type="module" src="/pair.js"></script>
+</head>
+<body>
+<main>
+  <h1>Pair this phone</h1>
+  <p id="say">On your PC, open Connections in Control Room and press <b>Pair a phone</b>. Then type the six numbers here.</p>
+  <form id="f">
+    <label for="code">The six numbers</label>
+    <input id="code" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000 000" enterkeyhint="go">
+    <button>Pair</button>
+  </form>
+  <p id="err" role="alert"></p>
+</main>
+</body>
+</html>

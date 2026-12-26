@@ -99,7 +99,7 @@ export function wall({ pts, dur, usual, other, otherName, marks = [], replays = 
 export function hundred(skip) {
   const n = Math.round(skip * 100), box = h("div", { class: "hundred", role: "img", "aria-label": `Out of 100 people, ${n} skip in the first 3 seconds and ${100 - n} stay.` },
     Array.from({ length: 100 }, (_, i) => h("i", { class: i < n ? "gone" : "" })));
-  if (!mood.quiet) seen(box, () => [...box.children].forEach((e, i) => move(e, i < n ? { transform: ["scaleY(4.5)", "none"], backgroundColor: ["#f4f4f2", "#ff4f22"] } : { transform: ["scaleY(0)", "none"] }, 760 * mood.pace, { delay: (i < n ? 300 + i * 9 : i * 4) * mood.pace, easing: i < n ? BOTH : OUT })));
+  if (!mood.quiet) seen(box, () => [...box.children].forEach((e, i) => move(e, i < n ? { transform: ["scaleY(4.5)", "none"], backgroundColor: ["var(--ink)", "var(--hot)"] } : { transform: ["scaleY(0)", "none"] }, 760 * mood.pace, { delay: (i < n ? 300 + i * 9 : i * 4) * mood.pace, easing: i < n ? BOTH : OUT })));
   return box;
 }
 

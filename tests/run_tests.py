@@ -6,6 +6,8 @@ import json
 import logging
 import os
 import re
+import socket
+import ssl
 import struct
 import sys
 import tempfile
@@ -14,13 +16,14 @@ import time
 import unittest
 import urllib.parse
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.environ["CONTROLROOM_HOME"] = tempfile.mkdtemp(prefix="cr-test-")
 os.environ["PATH"] = str(ROOT / "tests" / "fake_bin") + os.pathsep + os.environ["PATH"]
 os.environ["ANTHROPIC_API_KEY"] = "sk-should-never-reach-the-chat"
-from controlroom import (chat, craft, demo, google_auth, insights, instagram, mcp_server, media, net, paths, posts, scripts,  # noqa: E402
+from controlroom import (cert, chat, craft, demo, google_auth, insights, instagram, mcp_server, media, net, paths, phone, posts, qr, scripts,  # noqa: E402
                          secretstore, server, sync, youtube)
 from controlroom.__main__ import setup_log  # noqa: E402
 from controlroom.db import DB  # noqa: E402
@@ -888,11 +891,273 @@ class Web(Base):
                 for m in re.findall(r'from "(\.[^"]+)"', src):
                     self.assertTrue(os.path.exists(os.path.join(folder, m)), (n, m))
 
+    def test_nothing_can_stand_outside_the_page(self):
+        """1.2 let the page scroll sideways into empty space: the closed Claude panel kept its width outside the page."""
+        css = open(os.path.join(ROOT, "web", "app.css"), encoding="utf-8").read()
+        page = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read()
+        self.assertRegex(page, r'<div id="dock"><aside id="chat"')                       # the panel sits in a column of its own
+        self.assertRegex(css, r"#dock\{[^}]*overflow:clip")                              # which clips it, open, closed or half way
+        for rule in re.findall(r"chat-shut #chat\{([^}]*)\}", css.split("@media (max-width:1239px)")[0]):
+            self.assertNotIn("transform", rule)                                          # and nothing pushes it out sideways
+        self.assertRegex(css, r"chat-shut #shell\{grid-template-columns:minmax\(0,1fr\) 0")
+
+    def test_guides_are_the_docs_pages(self):
+        for name in server.GUIDES:
+            st, b, _ = self.req("GET", "/api/guide/" + name)
+            g = json.loads(b)
+            self.assertEqual(st, 200)
+            self.assertTrue(g["text"].startswith("# ") and g["link"].endswith(server.GUIDES[name]))
+            for pic in re.findall(r"\]\((pictures/[^)]+)\)", g["text"]):
+                st, b, h = self.req("GET", "/" + pic)
+                self.assertEqual((st, h["Content-Type"]), (200, "image/svg+xml"), pic)
+        self.assertEqual(self.req("GET", "/api/guide/server")[0], 404)
+        self.assertEqual(self.req("GET", "/pictures/../connect-youtube.md")[0], 404)
+
     def test_requests_only_go_to_official_hosts(self):
         for u in ("http://www.googleapis.com/", "https://evil.example/", "https://www.googleapis.com.evil.example/", "https://x@www.googleapis.com/", "https://www.googleapis.com:444/", "file:///etc/passwd"):
             self.assertFalse(net.host_allowed(u, images=True), u)
         self.assertFalse(net.host_allowed("https://i.ytimg.com/x"))
         self.assertTrue(net.host_allowed("https://i.ytimg.com/x", images=True))
+
+
+class PhoneDoor(Base):
+    """The second door, for paired phones. These tests knock on it the way a stranger on the same Wi-Fi would."""
+    @classmethod
+    def setUpClass(cls):
+        cls.real = phone.private, phone.addresses
+        phone.private, phone.addresses = (lambda ip: ip == "127.0.0.1" or cls.real[0](ip)), (lambda: ["127.0.0.1"])
+        cls.srv, cls.app = server.make(0)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.ph = cls.app.phones
+        cls.ph.turn_on()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.ph.turn_off()
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        phone.private, phone.addresses = cls.real
+
+    def setUp(self):
+        super().setUp()
+        self.ph.phones.clear()
+        self.ph.code = self.ph.note = None
+        if not self.ph.srv:
+            self.ph.turn_on()
+
+    def knock(self, method, path, body=None, key=None, **headers):
+        cx = ssl.create_default_context(cadata=secretstore.load("phone-certificate")["cert"])     # checks the certificate for real
+        c = http.client.HTTPSConnection("127.0.0.1", self.ph.port, timeout=10, context=cx)
+        h = {"Host": "127.0.0.1:%d" % self.ph.port, "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0)"}
+        if key:
+            h["Cookie"] = "cr_phone=" + key
+        if method != "GET":
+            h["Origin"] = self.ph.origin
+            h["X-CSRF"] = self.ph.csrf(key.split(".")[0]) if key else ""
+        h.update({k.replace("_", "-"): v for k, v in headers.items()})
+        c.request(method, path, body, {k: v for k, v in h.items() if v is not None})
+        r = c.getresponse()
+        out = r.status, r.read(), dict(r.getheaders())
+        c.close()
+        return out
+
+    def try_code(self, code, **headers):
+        return self.knock("POST", "/pair", json.dumps({"code": code}), **headers)
+
+    def paired(self):
+        self.ph.new_code()
+        st, _, h = self.try_code(self.ph.code["short"])
+        self.assertEqual(st, 200)
+        return re.match(r"cr_phone=([^;]+);", h["Set-Cookie"]).group(1), h["Set-Cookie"]
+
+    def test_off_until_switched_on(self):
+        self.ph.turn_off()
+        with self.assertRaises(OSError):
+            socket.create_connection(("127.0.0.1", self.ph.port), timeout=2)
+        with self.assertRaises(net.ApiError):
+            self.ph.new_code()
+        self.assertEqual(server.Handler.phone, False)
+
+    def test_private_addresses_only(self):
+        ok, bad = ("192.168.1.4", "10.0.0.9", "172.16.0.1", "172.31.255.1"), ("8.8.8.8", "172.32.0.1", "127.0.0.1", "0.0.0.0", "169.254.1.1", "::1", "100.64.0.1", "x")
+        for ip in ok + bad:
+            self.assertEqual(self.real[0](ip), ip in ok, ip)
+        door = phone.Door.__new__(phone.Door)
+        self.assertFalse(phone.Door.verify_request(door, None, ("203.0.113.9", 1)))
+        phone.addresses = lambda: []
+        try:
+            with self.assertRaisesRegex(net.ApiError, "private network"):
+                self.ph.turn_on()
+        finally:
+            phone.addresses = lambda: ["127.0.0.1"]
+
+    def test_unpaired_learns_nothing(self):
+        for p in ("/", "/index.html", "/app.css", "/js/app.js", "/start?key=x", "/internal/ping", "/thumb/avatar/yt:sample-tech", "/media/1", "/?state=x&code=y"):
+            st, b, h = self.knock("GET", p)
+            self.assertIn(b"Pair this phone", b, p)
+            self.assertNotIn(b"Sample Tech", b)
+            self.assertNotIn(b'name="csrf"', b)
+        for p in ("/api/state", "/api/phone", "/api/claude", "/api/mcp", "/api/channel/yt:sample-tech"):
+            st, b, _ = self.knock("GET", p)
+            self.assertEqual((st, json.loads(b)["error"]["kind"]), (401, "unpaired"), p)
+        self.assertEqual(self.knock("POST", "/internal/open", "", X_Control_Room="open")[0], 401)
+        self.assertEqual(self.knock("GET", "/api/state", Cookie="cr_session=" + self.app.session)[0], 401)      # the PC's own cookie is no use here
+        self.assertEqual(self.try_code("123456")[0], 400)                                                       # no code is open
+
+    def test_code_works_once_and_not_for_long(self):
+        self.ph.new_code()
+        short, long = self.ph.code["short"], self.ph.code["long"]
+        self.assertEqual(self.try_code(long)[0], 200)
+        self.assertEqual(self.try_code(long)[0], 400)
+        self.assertEqual(self.try_code(short)[0], 400)
+        self.assertEqual(len(self.ph.phones), 1)
+        self.ph.new_code()
+        self.ph.code["until"] = time.time() - 1
+        self.assertIn(b"run out", self.try_code(short)[1])
+        self.assertEqual(len(self.ph.phones), 1)
+
+    def test_five_wrong_codes_and_it_is_gone(self):
+        self.ph.new_code()
+        right = self.ph.code["short"]
+        wrong = "%06d" % ((int(right) + 1) % 10 ** 6)
+        with mock.patch.object(phone.time, "sleep"):
+            for i, code in enumerate((wrong, "", right + "0", None, wrong)):
+                st, b, _ = self.try_code(code)
+                self.assertEqual(st, 400, code)
+            self.assertIn(b"Too many", b)
+            self.assertEqual(self.try_code(right)[0], 400)
+        self.assertEqual((self.ph.phones, self.ph.code), ({}, None))
+        self.assertIn("five wrong codes", self.ph.state()["note"])
+
+    def test_paired_phone_reads_and_writes_but_cannot_do_the_pcs_work(self):
+        key, cookie = self.paired()
+        for part in ("Secure", "HttpOnly", "SameSite=Strict"):
+            self.assertIn(part, cookie)
+        self.assertNotIn(key.split(".")[1], json.dumps(secretstore.load("phones")))        # only a fingerprint is stored
+        st, b, h = self.knock("GET", "/", key=key)
+        self.assertIn(b'name="place" content="phone"', b)
+        self.assertNotIn(self.app.csrf.encode(), b)
+        self.assertNotIn("Strict-Transport-Security", h)
+        st, b, _ = self.knock("GET", "/api/state", key=key)
+        self.assertEqual((st, json.loads(b)["phone"]), (200, True))
+        for p in ("/api/channel/yt:sample-tech", "/api/video/yt:sample-tech-02", "/api/scripts", "/api/posts", "/api/chats", "/api/guide/phone", "/thumb/yt:sample-tech-02", "/js/app.js"):
+            self.assertEqual(self.knock("GET", p, key=key)[0], 200, p)
+        st, b, _ = self.knock("POST", "/api/script", json.dumps({"account": "yt:sample-tech", "body": {}}), key=key)
+        sid = json.loads(b)["id"]
+        self.assertEqual(self.knock("POST", "/api/script/%s/delete" % sid, "{}", key=key)[0], 200)
+        pid = json.loads(self.knock("POST", "/api/post", json.dumps({"body": {}}), key=key)[1])["id"]
+        for p in ("/api/post/%s/preview" % pid, "/api/post/%s/publish" % pid, "/api/google/client", "/api/google/start", "/api/instagram/connect", "/api/account/yt:sample-tech/disconnect",
+                  "/api/account/yt:sample-tech/reach", "/api/quit", "/api/phone/on", "/api/phone/off", "/api/phone/code", "/api/phone/remove/abc"):
+            st, b, _ = self.knock("POST", p, "{}", key=key)
+            self.assertEqual((st, json.loads(b)["error"]["kind"]), (403, "pc"), p)
+        for p in ("/api/phone", "/api/mcp"):
+            self.assertEqual(self.knock("GET", p, key=key)[0], 403, p)
+        self.assertEqual(self.knock("PUT", "/api/media?name=a.mp4", b"x", key=key)[0], 405)
+
+    def test_every_route_is_closed_to_phones_unless_listed(self):
+        open_now = {(m, rx.pattern) for m, rx, _ in server.ROUTES for probe in [re.sub(r"\\w\+|\[[^]]*\]\+", "x1", rx.pattern.strip("^$")).replace("(", "").replace(")", "")]
+                    if any(m == a and r.match(probe) for a, r in phone.ALLOWED)}
+        for m, rx, _ in server.ROUTES:
+            if any(w in rx.pattern for w in ("publish", "preview", "google", "instagram", "account", "media", "mcp", "quit", "phone")) and "forget-me" not in rx.pattern:
+                self.assertNotIn((m, rx.pattern), open_now)
+        self.assertGreater(len(open_now), 15)
+
+    def test_forged_host_origin_and_token(self):
+        key, _ = self.paired()
+        for host in ("evil.example:%d" % self.ph.port, "localhost:%d" % self.ph.port, "127.0.0.1:%d" % self.app.port, "127.0.0.1"):
+            self.assertEqual(self.knock("GET", "/api/state", key=key, Host=host)[0], 421, host)
+        for bad in ({"Origin": "https://evil.example"}, {"Origin": None}, {"Origin": "http://127.0.0.1:%d" % self.ph.port}, {"Origin": self.app.origin},
+                    {"X_CSRF": "x"}, {"X_CSRF": None}, {"X_CSRF": self.app.csrf}):
+            self.assertEqual(self.knock("POST", "/api/refresh", "{}", key=key, **bad)[0], 403, bad)
+        self.ph.new_code()
+        self.assertEqual(self.try_code(self.ph.code["short"], Origin="https://evil.example")[0], 403)
+        self.assertEqual(self.ph.code["left"], phone.TRIES)
+        for forged in (key[:-1] + ("a" if key[-1] != "a" else "b"), "000000000000." + key.split(".")[1], key.split(".")[0] + ".", "x", ""):
+            self.assertEqual(self.knock("GET", "/api/state", Cookie="cr_phone=" + forged)[0], 401, forged)
+
+    def test_removed_phone_is_out_at_once(self):
+        a, _ = self.paired()
+        b, _ = self.paired()
+        self.ph.remove(a.split(".")[0])
+        self.assertEqual(self.knock("GET", "/api/state", key=a)[0], 401)
+        self.assertEqual(self.knock("GET", "/api/state", key=b)[0], 200)
+        self.assertEqual(self.knock("POST", "/api/phone/forget-me", "{}", key=b)[0], 200)       # it can take itself off, and only itself
+        self.assertEqual(self.knock("GET", "/api/state", key=b)[0], 401)
+        c, _ = self.paired()
+        self.ph.phones[c.split(".")[0]]["seen"] -= phone.KEEP + 60                              # unused for 90 days
+        self.assertEqual(self.knock("GET", "/api/state", key=c)[0], 401)
+        self.assertEqual(self.ph.phones, {})
+
+    def test_switching_off_cuts_open_connections(self):
+        key, _ = self.paired()
+        cx = ssl.create_default_context(cadata=secretstore.load("phone-certificate")["cert"])
+        c = http.client.HTTPSConnection("127.0.0.1", self.ph.port, timeout=10, context=cx)
+        h = {"Host": "127.0.0.1:%d" % self.ph.port, "Cookie": "cr_phone=" + key}
+        c.request("GET", "/api/state", headers=h)
+        self.assertEqual(c.getresponse().read()[:1], b"{")
+        self.ph.turn_off()
+        c.request("GET", "/api/state", headers=h)
+        self.assertEqual(c.getresponse().status, 421)
+        c.close()
+
+    def test_plain_http_is_only_pointed_to_https(self):
+        with socket.create_connection(("127.0.0.1", self.ph.port), timeout=5) as c:
+            c.sendall(b"GET /api/state HTTP/1.1\r\nHost: evil.example\r\n\r\n")
+            got = c.recv(4096).decode()
+        self.assertIn("308", got.split("\r\n")[0])
+        self.assertIn("Location: %s/\r\n" % self.ph.origin, got)
+        self.assertNotIn("evil", got)
+
+    def test_one_device_cannot_take_every_line(self):
+        held = [socket.create_connection(("127.0.0.1", self.ph.port), timeout=5) for _ in range(phone.EACH + 5)]
+        time.sleep(.6)
+        self.assertLessEqual(self.ph.lines["127.0.0.1"], phone.EACH)
+        for c in held:
+            c.close()
+        for _ in range(40):
+            if not self.ph.lines["127.0.0.1"]:
+                break
+            time.sleep(.1)
+        self.assertEqual(self.ph.lines["127.0.0.1"], 0)
+        self.assertEqual(self.knock("GET", "/")[0], 200)
+
+    def test_follows_a_new_address_and_pauses_on_another_network(self):
+        self.ph.where = "127.0.0.1"
+        with mock.patch.object(self.ph, "turn_on") as on:
+            phone.addresses = lambda: ["127.0.0.77"]
+            self.ph.look()
+            on.assert_called_once_with("127.0.0.77")
+        self.assertIn("new address", self.ph.note)
+        phone.addresses = lambda: ["10.20.30.40"]
+        self.ph.look()
+        self.assertEqual((self.ph.srv, self.ph.state()["paused"]), (None, True))
+        phone.addresses = lambda: []
+        self.ph.look()
+        self.assertIsNone(self.ph.srv)
+        phone.addresses = lambda: ["127.0.0.1"]
+        self.ph.look()
+        self.assertTrue(self.ph.state()["on"])
+        self.assertIsNone(self.ph.note)
+
+    def test_certificate_is_kept_and_its_key_is_not_left_lying_around(self):
+        one = secretstore.load("phone-certificate")
+        cert.context("127.0.0.1")
+        self.assertEqual(secretstore.load("phone-certificate")["cert"], one["cert"])
+        cert.context("192.168.1.50")
+        two = secretstore.load("phone-certificate")
+        self.assertEqual((two["key"], two["ips"][0]), (one["key"], "192.168.1.50"))
+        self.assertEqual([f.name for f in paths.sub("secrets").glob("c-*")], [])
+        secretstore.save("phone-certificate", one)
+        self.assertEqual(cert._mul(2)[0], 0x7CF27B188D034F7E8A52380304B51AC3C08969E277F21B35A60B48FC47669978)
+
+    def test_square_code(self):
+        # the same squares as the "qrcode" library makes for this text, folded into a checksum
+        import hashlib
+        rows = qr.make("https://192.168.1.20:8378/#0123456789abcdefABCDEF")
+        self.assertEqual(len(rows), 33)
+        self.assertEqual(hashlib.sha256("".join(map(str, sum(rows, []))).encode()).hexdigest()[:16], "5fb6450f66029f4c")
+        with self.assertRaises(ValueError):
+            qr.make("x" * 107)
 
 
 if __name__ == "__main__":

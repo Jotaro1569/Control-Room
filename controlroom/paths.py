@@ -6,6 +6,8 @@ from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent.parent
 WEB_DIR = APP_DIR / "web"
+DOCS_DIR = APP_DIR / "docs"
+REPO = "https://github.com/Jotaro1569/Control-Room/blob/main/docs/"
 
 
 def home():

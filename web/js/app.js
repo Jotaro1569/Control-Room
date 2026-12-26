@@ -1,10 +1,11 @@
-import { h, api, icon, plat, ago, toast, empty } from "./util.js";
+import { h, api, icon, plat, ago, toast, empty, onPhone } from "./util.js";
 import { mood, enter, leave, move, calm, BOTH } from "./motion.js";
 import channel from "./views/channel.js";
 import video from "./views/video.js";
 import post from "./views/post.js";
 import write from "./views/write.js";
 import connect from "./views/connect.js";
+import guide from "./views/guide.js";
 import { mountChat, toggleChat, chatOpen } from "./chat.js";
 
 export const store = { state: null, screen: {}, lastChannel: null };
@@ -36,6 +37,17 @@ export async function setWorkspace(w) {
 // ---- the bar across the top. It is drawn once per change, and the marker under it slides to where you are.
 const marker = h("i", { class: "nav-mark", "aria-hidden": "true" });
 let bar = null, drawn = "", chatB = null;
+// the room light: three settings, kept in this browser
+const root = document.documentElement, lights = h("div", { id: "lights", popover: "auto", role: "group", "aria-label": "Room light" },
+  [["day", "Bright", "Dark text on a light page"], ["soft", "Soft", "Easy to read, day or night"], ["dim", "Dim", "Near black, for a dark room"]].map(([id, name, what]) =>
+    h("button", { "data-set": id, onclick: () => setLight(id) }, h("i", { class: "lt-" + id }), h("span", null, h("b", null, name), h("small", null, what)))));
+document.body.append(lights);
+const lit = () => lights.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.set === root.dataset.light)));
+lit();
+function setLight(id) {
+  const turnTo = () => { root.dataset.light = id; localStorage.setItem("light", id); lit(); };
+  if (document.startViewTransition && !calm()) document.startViewTransition(turnTo); else turnTo();
+}
 function drawNav() {
   const st = store.state, hash = location.hash, on = store.screen.channel;
   const key = JSON.stringify([st.workspace, st.real_accounts, st.scripts, st.drafts, accounts().map((a) => [a.id, a.name, a.sync_error, a.busy])]);
@@ -49,17 +61,34 @@ function drawNav() {
           plat(a.platform), h("span", null, a.name), a.busy ? h("i", { class: "busy" }, h("span", { class: "sr" }, a.busy)) : a.sync_error ? h("i", { class: "trouble" }, h("span", { class: "sr" }, "Needs attention")) : null))),
       h("div", { class: "nav-do" }, link("write", "#/write", "Write a script", st.scripts), link("post", "#/post", "Post a video", st.drafts), link("connect", "#/connect", "Connections")), marker);
     bar.addEventListener("scroll", () => bar.classList.toggle("more", bar.scrollWidth - bar.clientWidth - bar.scrollLeft > 8), { passive: true });
-    nav.replaceChildren(h("a", { class: "brand", href: "#/", "aria-label": "Control Room, home" }, h("span", { class: "logo", "aria-hidden": "true" }, h("i"), h("i"), h("i"), h("i"), h("i")), h("span", null, "Control Room")), bar, chatB);
+    nav.replaceChildren(h("a", { class: "brand", href: "#/", "aria-label": "Control Room, home" }, h("span", { class: "logo", "aria-hidden": "true" }, h("i"), h("i"), h("i"), h("i"), h("i")), h("span", null, "Control Room")), bar,
+      h("button", { class: "icon light-b", popovertarget: "lights", "aria-label": "Room light", title: "Room light" }, icon("light")), chatB);
     strip.replaceChildren(...(st.workspace === "sample" ? [h("div", { class: "sample" }, h("b", null, "Sample data."),
-      h("span", null, "These channels are invented so you can look around."),
+      h("span", null, onPhone ? "These channels are invented." : "These channels are invented so you can look around."),
       st.real_accounts ? h("button", { class: "link", onclick: () => setWorkspace("mine") }, "Show my channels")
-        : h("a", { href: "#/connect" }, "Connect your channels"))] : []));
+        : onPhone ? null : h("a", { href: "#/connect" }, "Connect your channels"))] : []));
   }
+  drawTabs(hash);
   chatB.setAttribute("aria-expanded", String(chatOpen()));
   let cur = null; const does = /^#\/(write|post|connect)/.exec(hash)?.[1];
   bar.querySelectorAll(".nav-i").forEach((a) => { const me = a.dataset.to === (does || on); a.classList.toggle("on", me); me ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); if (me) cur = a; });
   mark(cur);
 }
+// ---- on a small screen the pages sit at the bottom, under your thumb
+const tabs = document.getElementById("tabs");
+function drawTabs(hash) {
+  const st = store.state, at = /^#\/(write|post|connect|guide)/.exec(hash)?.[1]?.replace("guide", "connect") || "home", open = chatOpen();
+  if (!tabs.childElementCount) tabs.append(...[["home", "#/", "bars", "Numbers"], ["write", "#/write", "pen", "Write"], ["post", "#/post", "send", "Posts"], ["chat", null, "talk", "Claude"], ["connect", "#/connect", onPhone ? "phone" : "plug", onPhone ? "This phone" : "Connect"]]
+    .map(([id, to, ic, name]) => h(to ? "a" : "button", { "data-tab": id, href: to, onclick: () => { if (!to) toggleChat(true); } }, icon(ic), h("span", null, name), h("sup"))));
+  for (const t of tabs.children) { const id = t.dataset.tab, on = id === "chat" ? open : id === at && !open; t.classList.toggle("on", on); on ? t.setAttribute("aria-current", "page") : t.removeAttribute("aria-current"); t.lastChild.textContent = { write: st.scripts, post: st.drafts }[id] || ""; }
+}
+// the on-screen keyboard: keep the message box above it and get the tabs out of the way
+const seenBox = visualViewport, small = matchMedia("(max-width:760px)");
+const typing = (e) => /^(TEXTAREA|SELECT)$/.test(e?.tagName) || (e?.tagName === "INPUT" && !/^(checkbox|radio|file)$/.test(e.type));
+const fit = () => { root.style.setProperty("--seen", Math.round(seenBox.height) + "px"); root.style.setProperty("--shift", Math.round(seenBox.offsetTop) + "px"); };
+if (seenBox) { fit(); seenBox.addEventListener("resize", fit); seenBox.addEventListener("scroll", fit); }
+for (const ev of ["focusin", "focusout"]) addEventListener(ev, () => setTimeout(() => document.body.classList.toggle("typing", small.matches && matchMedia("(pointer:coarse)").matches && typing(document.activeElement)), 60));
+
 function mark(cur) {
   if (!cur) { marker.style.opacity = 0; return; }
   const first = marker.style.opacity !== "1"; if (first) marker.style.transition = "none";
@@ -98,8 +127,8 @@ addEventListener("click", (e) => { const a = e.target.closest?.("a[href^='#/']")
 async function render(keep = false) {
   if (!store.state) return;
   const me = ++turn, [, page, ...rest] = location.hash.split("/"), id = decodeURIComponent(rest.join("/"));
-  store.screen = {};
-  const views = { channel, video, post, write, connect };
+  store.screen = {}; root.dataset.room = page || "channel";
+  const views = { channel, video, post, write, connect, guide };
   let view = views[page], arg = id;
   if (!view) {
     const a = accounts().find((x) => x.id === store.lastChannel) || accounts()[0];
@@ -135,15 +164,19 @@ addEventListener("scroll", () => { if (!main.inert) spots.set(here, scrollY); na
 history.scrollRestoration = "manual";
 addEventListener("hashchange", () => { here = location.hash; render().then(() => { forward = false; }); });
 addEventListener("keydown", (e) => { if (e.key === "Escape" && !document.querySelector("dialog[open]")) document.dispatchEvent(new Event("escape")); });
+document.addEventListener("chat", () => { if (store.state && tabs.childElementCount) drawTabs(location.hash); });
 document.addEventListener("chat", () => chatB?.setAttribute("aria-expanded", String(chatOpen())));
 (async () => {
   try { await refreshState(); } catch (e) { main.replaceChildren(empty("The app isn't open", e.message)); return; }
   mountChat(document.getElementById("chat"));
   forward = true; render().then(() => { forward = false; });
-  let fails = 0;
+  let fails = 0, next = 0;
+  const lost = h("p", { id: "lost", role: "status", hidden: true }); document.body.append(lost);
   const tick = async () => {
-    try { await refreshState(); fails = 0; } catch (e) { if (++fails === 2) toast(e.message, "bad"); }
-    setTimeout(tick, accounts().some((a) => a.busy) ? 1500 : fails ? 8000 : 20000);
+    clearTimeout(next);
+    try { await refreshState(); if (fails > 1) { lost.hidden = true; toast(onPhone ? "Back in touch with your PC." : "Control Room is open again."); } fails = 0; } catch (e) { if (++fails === 2) { lost.textContent = e.message + (onPhone ? " Trying again by itself." : ""); lost.hidden = false; } }
+    next = setTimeout(tick, accounts().some((a) => a.busy) ? 1500 : fails ? 4000 : 20000);
   };
-  setTimeout(tick, 1500);
+  next = setTimeout(tick, 1500);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
 })();

@@ -1,4 +1,5 @@
 """The local web server. It listens on 127.0.0.1 only and trusts nothing it didn't hand out itself.
+Phones come in through a separate door with fewer rights: see phone.py.
 
 Every request must carry this app's own address in Host (stops DNS-rebinding), and everything but the
 start link needs a session cookie that exists only in memory and only in the browser this app opened.
@@ -47,6 +48,8 @@ class App:
         self.keys = {}
         self.lock = threading.RLock()
         saved = self.dbs["mine"].setting("workspace")
+        from .phone import Phones
+        self.phones = Phones(self)
         self.workspace = saved or ("mine" if self.dbs["mine"].one("SELECT id FROM accounts") else "sample")
 
     @property
@@ -114,7 +117,7 @@ def _(h):
             "real_accounts": len(mine.all("SELECT id FROM accounts")), "google_client": google_auth.has_client(),
             "sending": bool(db.one("SELECT id FROM posts WHERE state='publishing'")),
             "drafts": len(db.all("SELECT id FROM posts WHERE state='draft'")), "scripts": len(db.all("SELECT id FROM scripts")), "secrets": secretstore.status(),
-            "encrypted": secretstore.encrypted()}
+            "encrypted": secretstore.encrypted(), "phone": h.phone}
 
 
 @route("GET", "/api/claude")
@@ -424,6 +427,8 @@ def _(h):
     try:
         for ev in gen:
             cid = ev.get("chat") or cid
+            if not h.still_in():        # this phone was removed while Claude was answering
+                raise OSError
             h.wfile.write(("data: " + json.dumps(ev, ensure_ascii=False) + "\n\n").encode("utf-8"))
             h.wfile.flush()
     except OSError:                 # the page was closed: stop Claude too
@@ -441,6 +446,17 @@ def _(h):
     return {"command": "claude mcp add --scope user control-room %s -- %s %s" % (env, q(e["command"]), " ".join(e["args"]))}
 
 
+GUIDES = {"instagram": "connect-instagram.md", "youtube": "connect-youtube.md", "phone": "use-on-your-phone.md"}
+
+
+@route("GET", r"/api/guide/(\w+)")
+def _(h, name):
+    """The same pages as in the project's docs folder, so they work with no internet and before the project is public."""
+    if name not in GUIDES:
+        raise ApiError("gone", "There's no guide by that name.")
+    return {"text": (paths.DOCS_DIR / GUIDES[name]).read_text(encoding="utf-8"), "link": paths.REPO + GUIDES[name]}
+
+
 @route("POST", "/api/quit")
 def _(h):
     threading.Timer(0.4, lambda: os._exit(0)).start()
@@ -450,6 +466,7 @@ def _(h):
 # ------------------------------------------------------------------ plumbing
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    phone = False
     server_version, sys_version = "ControlRoom", ""
 
     def log_message(self, *a):
@@ -556,27 +573,42 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("Origin") != APP.origin or not hmac.compare_digest(self.headers.get("X-CSRF") or "", APP.csrf):
                 self.close_connection = True
                 return self.fail(403, "blocked", "That request didn't come from this app's own page. Reload the page.")
-        if path.startswith("/api/"):
-            for meth, rx, fn in ROUTES:
-                hit = rx.match(path)
-                if hit and meth == m:
-                    try:
-                        out = fn(self, *hit.groups())
-                    except ApiError as e:
-                        return self.fail(404 if e.kind == "gone" else 400, e.kind, e.message)
-                    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-                        raise
-                    except Exception:
-                        log.exception("%s %s", m, path)
-                        return self.fail(500, "bug", "Something went wrong inside the app. The details are in its log file.")
-                    if out is not None:
-                        self.reply(200, json.dumps(out, ensure_ascii=False).encode("utf-8"))
-                    return None
-            return self.fail(404, "gone", "Nothing here.")
+        return self.api(m, path) if path.startswith("/api/") else self.files(path)
+
+    def api(self, m, path):
+        for meth, rx, fn in ROUTES:
+            hit = rx.match(path)
+            if hit and meth == m:
+                try:
+                    out = fn(self, *hit.groups())
+                except ApiError as e:
+                    return self.fail(404 if e.kind == "gone" else 400, e.kind, e.message)
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    raise
+                except Exception:
+                    log.exception("%s %s", m, path)
+                    return self.fail(500, "bug", "Something went wrong inside the app. The details are in its log file.")
+                if out is not None:
+                    self.reply(200, json.dumps(out, ensure_ascii=False).encode("utf-8"))
+                return None
+        return self.fail(404, "gone", "Nothing here.")
+
+    def still_in(self):
+        return True
+
+    def more_headers(self, path):
+        return []
+
+    def page_token(self):
+        return APP.csrf
+
+    def files(self, path):
         if path.startswith("/thumb/"):
             return self.thumb(path[7:])
         if path.startswith("/media/"):
             return self.media_file(path[7:])
+        if path.startswith("/pictures/") and re.match(r"/pictures/[\w-]+\.svg$", path):
+            return self.static(path[10:], paths.DOCS_DIR / "pictures")
         return self.static(path)
 
     def google_return(self):
@@ -594,19 +626,19 @@ class Handler(BaseHTTPRequestHandler):
         name = db.one("SELECT name FROM accounts WHERE id=?", aid)["name"]
         return self.page(200, name + " is connected", "Your numbers are loading. You can close this tab and go back to Control Room.")
 
-    def static(self, path):
+    def static(self, path, root=paths.WEB_DIR):
         path = "/index.html" if path == "/" else path
-        root = paths.WEB_DIR.resolve()
+        root = root.resolve()
         f = (root / path.lstrip("/")).resolve()
         if root not in f.parents or not f.is_file():
             return self.page(404, "Nothing here", "Go back to the app.")
         blob = f.read_bytes()
         if f.name == "index.html":
-            blob = blob.replace(b"{{csrf}}", APP.csrf.encode())
+            blob = blob.replace(b"{{csrf}}", self.page_token().encode()).replace(b"{{place}}", b"phone" if self.phone else b"pc")
         types = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".html": "text/html; charset=utf-8",
-                 ".woff2": "font/woff2", ".svg": "image/svg+xml", ".ico": "image/x-icon"}
+                 ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png"}
         return self.reply(200, blob, types.get(f.suffix, "application/octet-stream"),
-                          [("Cache-Control", "no-cache")])
+                          [("Cache-Control", "no-cache")] + self.more_headers(path))
 
     def thumb(self, iid):
         db = APP.db

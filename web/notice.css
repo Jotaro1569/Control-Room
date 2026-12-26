@@ -1,7 +1,13 @@
 @font-face{font-family:"Mona Sans";src:url(/fonts/monasans.woff2) format("woff2");font-weight:200 900}
-html{background:#0c0c0d}
-body{margin:0;min-height:100vh;display:grid;align-items:center;color:#f4f4f2;font:17px/1.55 "Mona Sans","Segoe UI",sans-serif}
+@font-face{font-family:Archivo;src:url(/fonts/archivo.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%}
+[hidden]{display:none!important}
+html{background:#232325;color-scheme:dark}
+body{margin:0;min-height:100vh;min-height:100dvh;display:grid;align-items:center;color:#f8f8f6;font:17px/1.55 "Mona Sans","Segoe UI",sans-serif;background:linear-gradient(#36363a,#2b2b2e 34%,#232325 75%) fixed}
 main{max-width:38rem;padding:2rem clamp(1.5rem,9vw,9rem)}
-main:before{content:"";display:block;width:58px;height:40px;margin-bottom:2rem;background:linear-gradient(#f4f4f2,#f4f4f2) 0 100%/6px 100%,linear-gradient(#ff4f22,#ff4f22) 13px 0/6px 32%,linear-gradient(#f4f4f2,#f4f4f2) 13px 100%/6px 64%,linear-gradient(#f4f4f2,#f4f4f2) 26px 100%/6px 50%,linear-gradient(#f4f4f2,#f4f4f2) 39px 100%/6px 38%,linear-gradient(#f4f4f2,#f4f4f2) 52px 100%/6px 24%;background-repeat:no-repeat}
+main:before{content:"";display:block;width:58px;height:40px;margin-bottom:2rem;background:linear-gradient(#f8f8f6,#f8f8f6) 0 100%/6px 100%,linear-gradient(#ff5a2e,#ff5a2e) 13px 0/6px 32%,linear-gradient(#f8f8f6,#f8f8f6) 13px 100%/6px 64%,linear-gradient(#f8f8f6,#f8f8f6) 26px 100%/6px 50%,linear-gradient(#f8f8f6,#f8f8f6) 39px 100%/6px 38%,linear-gradient(#f8f8f6,#f8f8f6) 52px 100%/6px 24%;background-repeat:no-repeat}
 h1{font-size:clamp(2.2rem,6vw,3.6rem);line-height:1.02;font-weight:480;letter-spacing:-.04em;margin:0 0 1rem;text-wrap:balance}
-p{margin:0;color:#a6a6a3}
+p{margin:0;color:#cbcbc7}p b{color:#f8f8f6;font-weight:600}
+form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.6rem;margin-top:2rem}label{grid-column:1/-1;font-size:.95rem;color:#cbcbc7}
+input{min-width:0;width:100%;box-sizing:border-box;background:#333337;color:inherit;border:0;border-bottom:2px solid #6d6d74;border-radius:3px 3px 0 0;padding:.35rem .9rem;font:500 2.6rem/1.2 Archivo,sans-serif;font-stretch:70%;letter-spacing:.08em}input::placeholder{color:#6d6d74}
+input:focus{outline:0;border-color:#f8f8f6}button{border:0;border-radius:3px;background:#f8f8f6;color:#232325;font:560 1.05rem "Mona Sans",sans-serif;padding:0 1.5rem;cursor:pointer}button:disabled{opacity:.5}
+#err{color:#ff9270;margin-top:1.1rem;min-height:3em}

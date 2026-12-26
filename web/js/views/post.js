@@ -1,4 +1,4 @@
-import { h, api, num, icon, plat, toast, empty, csrfToken, clock, ago, dateTime, sure } from "../util.js";
+import { h, api, num, icon, plat, toast, empty, csrfToken, clock, ago, dateTime, sure, onPhone } from "../util.js";
 import { openDialog, move } from "../motion.js";
 import { accounts, go, refreshState, store, rerender } from "../app.js";
 import { ask } from "../chat.js";
@@ -23,7 +23,7 @@ async function list() {
   const row = (p) => h("li", null, h("a", { href: "#/post/" + p.id }, h("span", { class: "pt" }, h("b", null, titleOf(p)), h("small", null, p.author === "claude" ? "Written by Claude, " : "", p.state === "draft" ? "changed " + ago(p.updated_at) : dateTime(p.updated_at))),
     h("span", { class: "pp" }, p.body.targets.map((t) => nameOf(t) ? plat(nameOf(t).platform) : null)), h("span", { class: "ps" }, Object.values(p.results).map((r) => h("em", { class: r.state }, badge(r))), p.state === "draft" && !Object.keys(p.results).length ? h("em", null, p.media ? "Draft" : "Needs a video") : null)));
   const drafts = posts.filter((p) => p.state === "draft"), sent = posts.filter((p) => p.state !== "draft");
-  return h("div", { class: "posting" }, h("header", { class: "page-head", "data-in": "" }, h("div", null, h("h1", null, "Post a video"), h("p", { class: "sub" }, "Nothing goes out until you press the post button on the final check.")), h("a", { class: "btn primary", href: "#/post/new" }, icon("plus"), "New post")),
+  return h("div", { class: "posting" }, h("header", { class: "page-head", "data-in": "" }, h("div", null, h("h1", null, "Post a video"), h("p", { class: "sub" }, onPhone ? "Write and edit drafts here. Posting them happens on your PC." : "Nothing goes out until you press the post button on the final check.")), h("a", { class: "btn primary", href: "#/post/new" }, icon("plus"), "New post")),
     posts.length ? null : empty("No drafts yet", "Start one yourself, or ask Claude to write the title and caption from what works on your channel.", h("a", { class: "btn primary", href: "#/post/new" }, "New post"), h("button", { class: "btn", onclick: () => ask("Write a draft post for my next video. Ask me what it's about first.") }, "Ask Claude to write one")),
     drafts.length ? h("section", { class: "sec", "data-in": "" }, h("h2", null, "Drafts"), h("ul", { class: "posts" }, drafts.map(row))) : null,
     sent.length ? h("section", { class: "sec", "data-in": "" }, h("h2", null, "Sent"), h("ul", { class: "posts" }, sent.map(row))) : null);
@@ -45,8 +45,8 @@ async function editor(id) {
   function drawFile(prog) {
     const m = p.media;
     drop.replaceChildren(...(prog !== undefined ? [h("div", { class: "drop-in" }, h("p", null, "Copying the video into the app"), h("progress", { value: prog, max: 1 }), h("b", { class: "fig" }, Math.round(prog * 100) + "%"))]
-      : m ? [h("video", { src: "/media/" + m.id, controls: true, playsinline: true, preload: "metadata" }), h("p", null, h("b", null, m.name), h("small", null, `${m.info.width} by ${m.info.height}, ${clock(m.info.duration_s)}, ${(m.size / 1e6).toFixed(1)} MB`)), h("label", { class: "btn", for: "file" }, "Swap the video")]
-        : [h("label", { class: "drop-in", for: "file" }, h("span", { class: "off", "aria-hidden": "true" }, Array.from({ length: 14 }, () => h("i"))), h("b", null, "Drop the video here, or click to pick it"), h("small", null, "MP4 or MOV. It stays on this PC until you post it."))]), file);
+      : m ? [h("video", { src: "/media/" + m.id, controls: true, playsinline: true, preload: "metadata" }), h("p", null, h("b", null, m.name), h("small", null, `${m.info.width} by ${m.info.height}, ${clock(m.info.duration_s)}, ${(m.size / 1e6).toFixed(1)} MB`)), onPhone ? null : h("label", { class: "btn", for: "file" }, "Swap the video")].filter(Boolean)
+        : onPhone ? [h("p", { class: "quiet" }, "Add the video on your PC. This draft will be there.")] : [h("label", { class: "drop-in", for: "file" }, h("span", { class: "off", "aria-hidden": "true" }, Array.from({ length: 14 }, () => h("i"))), h("b", null, "Drop the video here, or click to pick it"), h("small", null, "MP4 or MOV. It stays on this PC until you post it."))]), file);
   }
   function upload(f) {
     const x = new XMLHttpRequest(); x.open("PUT", "/api/media?name=" + encodeURIComponent(f.name)); x.setRequestHeader("X-CSRF", csrfToken);
@@ -55,7 +55,7 @@ async function editor(id) {
     x.onerror = () => { toast("The video couldn't be added. Is Control Room still running?", "bad"); drawFile(); };
     drawFile(0); x.send(f);
   }
-  for (const ev of ["dragover", "dragleave", "drop"]) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.toggle("over", ev === "dragover"); if (ev === "drop" && e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]); });
+  if (!onPhone) for (const ev of ["dragover", "dragleave", "drop"]) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.toggle("over", ev === "dragover"); if (ev === "drop" && e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]); });
   drawFile();
 
   // --- fields
@@ -99,7 +99,7 @@ async function editor(id) {
   return h("div", { class: "editor" }, h("a", { class: "back", href: "#/post" }, icon("back"), "All posts"),
     h("header", { class: "page-head", "data-in": "" }, h("div", null, h("h1", null, p.author === "claude" ? "Draft from Claude" : "New post"), h("p", { class: "sub" }, status)), h("button", { class: "btn", onclick: async () => { if (await sure("Delete this draft?", "The copy of the video inside the app goes too.", "Delete draft")) { await api(`/api/post/${id}/delete`, {}); await refreshState(); go("#/post"); } } }, "Delete draft")),
     Object.values(p.results).filter((r) => r.state === "failed").map((r) => h("div", { class: "alert" }, h("b", null, "Not posted to " + r.name), h("p", null, r.message))),
-    h("div", { class: "edit-grid" }, h("div", { "data-in": "" }, drop), h("div", { "data-in": "" }, where, formBox, errs, h("div", { class: "row end" }, h("button", { class: "btn", onclick: () => ask("Improve the title and caption of this draft using what works on my channel.") }, "Ask Claude to improve it"), review))));
+    h("div", { class: "edit-grid" }, h("div", { "data-in": "" }, drop), h("div", { "data-in": "" }, where, formBox, errs, h("div", { class: "row end" }, h("button", { class: "btn", onclick: () => ask("Improve the title and caption of this draft using what works on my channel.") }, "Ask Claude to improve it"), onPhone ? h("p", { class: "quiet" }, "Saved as you type. To post it, open Post a video on your PC and press Check it before posting.") : review))));
 }
 
 function facts(p, a) {

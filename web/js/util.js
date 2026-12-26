@@ -14,6 +14,8 @@ function fill(el, props, kids) {
   el.append(...kids.flat(9).filter((c) => c !== null && c !== undefined && c !== false));
   return el;
 }
+/** True on a paired phone. The server decides what a phone may do; this only decides what to show. */
+export const onPhone = document.querySelector("meta[name=place]").content === "phone";
 export const h = (tag, props, ...kids) => fill(document.createElement(tag), props, kids);
 export const s = (tag, props, ...kids) => fill(document.createElementNS(SVG, tag), props, kids);
 
@@ -25,8 +27,9 @@ export async function api(path, body, method) {
     r = await fetch(path, body === undefined && !method ? {} : {
       method: method || "POST", headers: { "X-CSRF": csrf, "Content-Type": "application/json" },
       body: typeof body === "string" ? body : JSON.stringify(body || {}) });
-  } catch { throw new Fail("offline", "Control Room isn't running. Double-click Start Control Room to open it again."); }
+  } catch { throw new Fail("offline", onPhone ? "Can't reach your PC. It may be asleep, or one of you is on a different Wi-Fi." : "Control Room isn't running. Double-click Start Control Room to open it again."); }
   const d = await r.json().catch(() => ({}));
+  if (d.error?.kind === "unpaired") location.reload();
   if (!r.ok) throw new Fail(d.error?.kind || "bad", d.error?.message || "That didn't work. Try again.");
   return d;
 }
@@ -67,7 +70,7 @@ export function sure(title, text, yes) {
 // Drawn for this app on a 20 px grid: straight cuts, no round ends.
 const ICONS = {
   refresh: "M16.500 10a6.500 6.500 0 1 1-2-4.700M16.500 2.500v3.500H13", close: "M4.500 4.500l11 11M15.500 4.500l-11 11", plus: "M10 3.500v13M3.500 10h13",
-  go: "M3 10h13M11 4.800 16.200 10 11 15.200", back: "M17 10H4M9 4.800 3.800 10 9 15.200", up: "M10 17V4M4.800 9.200 10 4l5.200 5.200", out: "M6 14 14.500 5.500M7.500 5H15v7.500", trash: "M3.500 5.500h13M7.500 5.500V3h5v2.500M5 5.500l.800 11.500h8.400L15 5.500M8.300 9v4.500M11.700 9v4.500",
+  light: "M10 6.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7ZM10 1.500v2M10 16.500v2M1.500 10h2M16.500 10h2M4 4l1.400 1.400M14.600 14.600 16 16M16 4l-1.400 1.400M5.400 14.600 4 16", bars: "M4 3v14M8 7v10M12 9.500v7.500M16 12v5", pen: "M4 16l.800-3.400L13.600 3.800l2.600 2.600L7.400 15.200 4 16ZM11.700 5.700l2.600 2.600", send: "M10 13V4M6 7.800 10 3.800l4 4M4 12.500V16h12v-3.500", talk: "M3.500 4h13v9.500H9L5.500 16.500v-3h-2Z", plug: "M7 3v4M13 3v4M5 7h10v2.500a5 5 0 0 1-10 0ZM10 14.500V18", phone: "M6 2.500h8v15H6ZM9 15h2", go: "M3 10h13M11 4.800 16.200 10 11 15.200", back: "M17 10H4M9 4.800 3.800 10 9 15.200", up: "M10 17V4M4.800 9.200 10 4l5.200 5.200", out: "M6 14 14.500 5.500M7.500 5H15v7.500", trash: "M3.500 5.500h13M7.500 5.500V3h5v2.500M5 5.500l.800 11.500h8.400L15 5.500M8.300 9v4.500M11.700 9v4.500",
 };
 const SOLID = { yt: "M1.500 6.200C1.700 4.700 2.600 3.900 4 3.800c4-.3 8-.3 12 0 1.400.1 2.300.9 2.500 2.400.3 2.500.3 5.100 0 7.600-.2 1.500-1.100 2.300-2.500 2.400-4 .3-8 .3-12 0-1.400-.1-2.300-.9-2.500-2.400-.3-2.500-.3-5.100 0-7.600ZM8.200 7v6l5-3Z",
   ig: "M6 2h8a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4Zm0 1.700A2.300 2.300 0 0 0 3.700 6v8A2.300 2.300 0 0 0 6 16.300h8a2.300 2.300 0 0 0 2.300-2.300V6A2.300 2.300 0 0 0 14 3.700ZM10 6a4 4 0 1 1 0 8 4 4 0 0 1 0-8Zm0 1.700a2.300 2.300 0 1 0 0 4.600 2.300 2.300 0 0 0 0-4.600ZM14.300 4.700a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z",

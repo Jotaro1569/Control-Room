@@ -63,7 +63,8 @@ def main():
         sys.exit("Couldn't find a free port. Close other local servers and try again.")
     threading.Thread(target=sync.loop, args=(app.dbs["mine"],), daemon=True).start()
     lg.info("started %s on port %d", VERSION, app.port)
-    print("\n  Control Room is running, and only this PC can open it.\n\n  Keep this window open while you use it. "
+    app.phones.resume()
+    print("\n  Control Room is running, and only this PC can open it, plus any phone you pair.\n\n  Keep this window open while you use it. "
           "Close it to stop.\n")
     link = app.start_link()
     if a.no_browser:

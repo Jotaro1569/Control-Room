@@ -47,6 +47,7 @@ export function mountChat(el) {
   if (localStorage.getItem("chat-shut") === "1") document.body.classList.add("chat-shut");
   const scrim = h("div", { class: "scrim", onclick: () => toggleChat(false) }); el.after(scrim); settleChat();
   addEventListener("resize", settleChat);
+  addEventListener("popstate", () => { if (!wide() && document.body.classList.contains("chat-on")) toggleChat(false); });
 }
 const wide = () => innerWidth >= 1240;
 export const chatOpen = () => (wide() ? !document.body.classList.contains("chat-shut") : document.body.classList.contains("chat-on"));
@@ -63,8 +64,9 @@ function context() {
 export function toggleChat(on) {
   const cur = chatOpen(), next = on ?? !cur, had = panel.contains(document.activeElement);
   if (wide()) { document.body.classList.toggle("chat-shut", !next); localStorage.setItem("chat-shut", next ? "0" : "1"); } else document.body.classList.toggle("chat-on", next);
+  if (!wide() && next !== cur) { if (next) history.pushState({ chat: 1 }, ""); else if (history.state?.chat) history.back(); }   // the phone's back gesture closes the chat
   settleChat();
-  if (next) input.focus({ preventScroll: true }); else if (had) document.querySelector(".chat-open")?.focus({ preventScroll: true });
+  if (next && !(matchMedia("(pointer:coarse)").matches && !wide())) input.focus({ preventScroll: true }); else if (had) document.querySelector(".chat-open")?.focus({ preventScroll: true });
 }
 export function ask(text) { toggleChat(true); input.value = text; grow(); if (!busy) submit(); }
 
@@ -79,9 +81,10 @@ async function open(id) {
 function add(role, text, drafts, scripts) {
   const m = h("div", { class: "msg " + role }, role === "you" ? h("p", null, text) : markdown(text), (drafts || []).map(draftCard), (scripts || []).map(scriptCard)); log.append(m); return m;
 }
-const draftCard = (id) => h("a", { class: "draft", href: "#/post/" + id, onclick: () => innerWidth < 1240 && toggleChat(false) }, h("span", null, h("b", null, "Draft ready to check"), h("small", null, "Not posted. Open it to add the video.")), icon("go"));
+const openIt = () => { if (!wide()) { history.replaceState(null, ""); toggleChat(false); } };       // going somewhere, so there is nothing to step back to
+const draftCard = (id) => h("a", { class: "draft", href: "#/post/" + id, onclick: openIt }, h("span", null, h("b", null, "Draft ready to check"), h("small", null, "Not posted. Open it to add the video.")), icon("go"));
 
-const scriptCard = (id) => h("a", { class: "draft", href: "#/write/" + id, onclick: () => innerWidth < 1240 && toggleChat(false) }, h("span", null, h("b", null, "Script saved"), h("small", null, "Open it to edit and read it through.")), icon("go"));
+const scriptCard = (id) => h("a", { class: "draft", href: "#/write/" + id, onclick: openIt }, h("span", null, h("b", null, "Script saved"), h("small", null, "Open it to edit and read it through.")), icon("go"));
 
 const pop = (m, el) => { m.append(el); move(el, { opacity: [0, 1], transform: ["translateY(16px)", "none"] }, 520); };
 const stop = () => chatId && api(`/api/chat/${chatId}/stop`, {}).catch(() => 0);
