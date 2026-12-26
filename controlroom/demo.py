@@ -1,11 +1,10 @@
 """Sample data: invented channels and numbers, kept in their own file and labelled in the app."""
-import hashlib
 import math
 import random
 import time
 from datetime import date, timedelta
 
-from . import scripts
+from . import covers, scripts
 
 DAY = 86400
 TECH = [  # title, age days, length s, views, first-3s loss, end hold, [(leak second, size)], replay second, share boost
@@ -194,23 +193,7 @@ def _ig(rng, aid, n, r, now):
 
 
 def art(item_id):
-    """A quiet abstract cover for each sample video."""
-    h = hashlib.sha256(item_id[3:].encode()).digest()
-    sets = [("#12333c", "#2b7a78", "#f0a53a"), ("#2a1f36", "#8a4f7d", "#f3b562"), ("#10283f", "#2f6f9f", "#9bd1c5"),
-            ("#33211a", "#a4552f", "#f2c078"), ("#18302a", "#4f8a5b", "#e9d8a6"), ("#24264a", "#5b67b7", "#f08a6b")]
-    bg, mid, hi = sets[h[0] % len(sets)]
-    kind, x, y = h[1] % 4, 60 + h[2] % 60, 110 + h[3] % 90
-    if kind == 0:
-        art_ = "".join('<circle cx="%d" cy="%d" r="%d" fill="none" stroke="%s" stroke-width="9"/>' %
-                       (x, y, 18 + i * 22, hi if i == 1 else mid) for i in range(5))
-    elif kind == 1:
-        art_ = "".join('<rect x="%d" y="%d" width="15" height="%d" rx="3" fill="%s"/>' %
-                       (18 + i * 21, 230 - (h[4 + i] % 150), 20 + h[4 + i] % 150, hi if i == h[9] % 7 else mid) for i in range(7))
-    elif kind == 2:
-        art_ = "".join('<path d="M%d %d l54 -31 l54 31 l-54 31z" fill="%s"/>' %
-                       (36, 90 + i * 34, hi if i == 0 else mid) for i in range(4))
-    else:
-        art_ = '<circle cx="%d" cy="%d" r="46" fill="%s"/>' % (x, y, hi) + "".join(
-            '<path d="M0 %d q45 %d 90 0 t90 0" stroke="%s" stroke-width="8" fill="none"/>' % (215 + i * 26, -26, mid) for i in range(4))
-    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 320"><rect width="180" height="320" fill="%s"/>%s</svg>'
-            % (bg, art_)).encode()
+    """The cover for a sample video, as SVG."""
+    kind, n = item_id.rsplit("-", 1)
+    scenes = covers.RIDE if kind.endswith("ride") else covers.TECH
+    return scenes[int(n) % len(scenes)]().encode() if n.isdigit() else covers.pixels().encode()

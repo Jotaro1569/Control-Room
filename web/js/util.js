@@ -1,4 +1,5 @@
 // Small helpers. Text always goes in as text, never as HTML, because titles and comments come from outside.
+import { move, leave, openDialog, settle } from "./motion.js";
 const SVG = "http://www.w3.org/2000/svg";
 function fill(el, props, kids) {
   for (const [k, v] of Object.entries(props || {})) {
@@ -50,44 +51,52 @@ export function ago(t) {
 export const times = (x) => (x >= 10 ? Math.round(x) : x.toFixed(1)) + "x";
 
 export function toast(text, kind = "") {
-  const t = h("div", { class: "toast " + kind }, text);
-  document.getElementById("toasts").append(t);
-  setTimeout(() => t.remove(), 6500);
+  const t = h("div", { class: "toast " + kind }, text), box = document.getElementById("toasts"); box.append(t);
+  move(t, { opacity: [0, 1], transform: ["translateY(24px)", "none"] }, 420);
+  const go = async () => { if (t.going) return; t.going = true; await leave(t, { opacity: 0, transform: "translateY(12px)" }, 200); t.remove(); };
+  t.addEventListener("click", go); setTimeout(go, 6500);
 }
+/** Ask before something that can't be undone. Opens from the button that was pressed. */
+export function sure(title, text, yes) {
+  return new Promise((done) => {
+    const d = h("dialog", { class: "sure", "aria-labelledby": "sure-t" }, h("h2", { id: "sure-t" }, title), h("p", null, text),
+      h("div", { class: "row end" }, h("button", { class: "btn", onclick: () => d.shut("no") }, "Keep it"), h("button", { class: "btn hot", onclick: () => d.shut("yes") }, yes)));
+    d.addEventListener("close", () => done(d.returnValue === "yes")); openDialog(d); d.querySelector(".btn").focus();
+  });
+}
+// Drawn for this app on a 20 px grid: straight cuts, no round ends.
 const ICONS = {
-  yt: "M3 6.500c0-1.500 1-2.500 2.500-2.700C8 3.500 16 3.500 18.500 3.800 20 4 21 5 21 6.500c.300 3 .300 6 0 9-.2 1.500-1 2.500-2.500 2.700-3.500.300-9.500.300-13 0C4 18 3 17 3 15.500c-.300-3-.300-6 0-9ZM10 7.800v6.400l5.500-3.200Z",
-  ig: "M7.500 3h9A4.500 4.500 0 0 1 21 7.500v9a4.500 4.500 0 0 1-4.500 4.500h-9A4.500 4.500 0 0 1 3 16.500v-9A4.500 4.500 0 0 1 7.500 3Zm0 2A2.500 2.500 0 0 0 5 7.500v9A2.500 2.500 0 0 0 7.500 19h9a2.500 2.500 0 0 0 2.500-2.500v-9A2.500 2.500 0 0 0 16.500 5ZM12 7.500a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9Zm0 2a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5Zm4.800-3.300a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z",
-  post: "M12 4l5.500 5.500-1.500 1.500-3-3V16h-2V8l-3 3-1.500-1.500ZM4 15h2v4h12v-4h2v6H4Z",
-  pen: "M4 16.200 15.300 4.900a1.800 1.800 0 0 1 2.500 0l1.300 1.300a1.800 1.800 0 0 1 0 2.500L7.800 20H4Zm2 .800V18h1l8-8-1-1ZM13 18h7v2h-7Z",
-  plug: "M8 3h2v5h4V3h2v5h2v4a6 6 0 0 1-5 5.900V21h-2v-3.100A6 6 0 0 1 6 12V8h2Zm0 7v2a4 4 0 0 0 8 0v-2Z",
-  chat: "M4 4h16v12H9.500L5 20v-4H4Zm2 2v8h1v1.700L8.800 14H18V6Z",
-  close: "M6.400 5 12 10.600 17.600 5 19 6.400 13.400 12 19 17.600 17.600 19 12 13.400 6.400 19 5 17.600 10.600 12 5 6.400Z",
-  refresh: "M12 5a7 7 0 0 1 5.700 3H15v2h6V4h-2v2.400A9 9 0 1 0 21 12h-2a7 7 0 1 1-7-7Z",
-  play: "M8 5v14l11-7Z", send: "M12 5l6 6-1.400 1.400L13 8.800V19h-2V8.800l-3.600 3.600L6 11Z", stop: "M7 7h10v10H7Z",
-  plus: "M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6Z", back: "M10.800 6 5 12l5.800 6 1.400-1.400L8.700 13H19v-2H8.700l3.500-3.600Z",
-  out: "M13 4h7v7h-2V7.400l-8.300 8.300-1.400-1.400L16.600 6H13ZM5 6h5v2H6v10h10v-4h2v6H4V6Z", trash: "M9 3h6v2h5v2H4V5h5ZM6 9h12l-1 12H7Zm2.200 2 .6 8h6.400l.6-8Z",
+  refresh: "M16.500 10a6.500 6.500 0 1 1-2-4.700M16.500 2.500v3.500H13", close: "M4.500 4.500l11 11M15.500 4.500l-11 11", plus: "M10 3.500v13M3.500 10h13",
+  go: "M3 10h13M11 4.800 16.200 10 11 15.200", back: "M17 10H4M9 4.800 3.800 10 9 15.200", up: "M10 17V4M4.800 9.200 10 4l5.200 5.200", out: "M6 14 14.500 5.500M7.500 5H15v7.500", trash: "M3.500 5.500h13M7.500 5.500V3h5v2.500M5 5.500l.800 11.500h8.400L15 5.500M8.300 9v4.500M11.700 9v4.500",
 };
-export const icon = (n, cls = "") => s("svg", { class: "ico " + cls, viewBox: "0 0 24 24", "aria-hidden": "true" }, s("path", { d: ICONS[n], fill: "currentColor", "fill-rule": "evenodd" }));
-export const plat = (p) => icon(p === "youtube" ? "yt" : "ig", p);
+const SOLID = { yt: "M1.500 6.200C1.700 4.700 2.600 3.900 4 3.800c4-.3 8-.3 12 0 1.400.1 2.300.9 2.500 2.400.3 2.500.3 5.100 0 7.600-.2 1.500-1.100 2.300-2.500 2.400-4 .3-8 .3-12 0-1.400-.1-2.300-.9-2.500-2.400-.3-2.500-.3-5.100 0-7.600ZM8.200 7v6l5-3Z",
+  ig: "M6 2h8a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4Zm0 1.700A2.300 2.300 0 0 0 3.700 6v8A2.300 2.300 0 0 0 6 16.300h8a2.300 2.300 0 0 0 2.300-2.300V6A2.300 2.300 0 0 0 14 3.700ZM10 6a4 4 0 1 1 0 8 4 4 0 0 1 0-8Zm0 1.700a2.300 2.300 0 1 0 0 4.600 2.300 2.300 0 0 0 0-4.600ZM14.300 4.700a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z",
+  play: "M5 3v14l12-7Z", stop: "M5 4h3.500v12H5ZM11.500 4H15v12h-3.500Z" };
+export const icon = (n, cls = "") => s("svg", { class: "ico i-" + n + " " + cls, viewBox: "0 0 20 20", "aria-hidden": "true" }, SOLID[n] ? s("path", { d: SOLID[n], fill: "currentColor", "fill-rule": "evenodd" }) : s("path", { d: ICONS[n], fill: "none", stroke: "currentColor", "stroke-width": 1.6 }));
+export const plat = (p) => { const i = icon(p === "youtube" ? "yt" : "ig", "plat"); i.removeAttribute("aria-hidden"); i.setAttribute("role", "img"); i.setAttribute("aria-label", p === "youtube" ? "YouTube" : "Instagram"); return i; };
 
 const tip = document.getElementById("tip");
 export function showTip(ev, head, rows) {
-  tip.replaceChildren(h("div", { class: "tip-h" }, head), ...rows.map(([v, l, c]) => h("div", { class: "tip-r" },
-    c ? h("i", { class: "key " + c }) : null, h("b", null, v), h("span", null, l))));
-  tip.hidden = false;
+  tip.replaceChildren(h("div", { class: "tip-h" }, head), ...rows.map(([v, l]) => h("div", { class: "tip-r" }, h("b", { class: "fig" }, v), h("span", null, l))));
   const r = tip.getBoundingClientRect(), x = ev.clientX, y = ev.clientY;
-  tip.style.left = Math.max(8, Math.min(innerWidth - r.width - 8, x + 14 + r.width > innerWidth ? x - r.width - 14 : x + 14)) + "px";
-  tip.style.top = Math.max(8, Math.min(innerHeight - r.height - 8, y - r.height - 12 < 8 ? y + 18 : y - r.height - 12)) + "px";
+  const X = Math.max(8, Math.min(innerWidth - r.width - 8, x + 14 + r.width > innerWidth ? x - r.width - 14 : x + 14)), Y = Math.max(8, Math.min(innerHeight - r.height - 8, y - r.height - 12 < 8 ? y + 18 : y - r.height - 12));
+  if (!tip.classList.contains("on")) { tip.style.transition = "none"; tip.style.transform = `translate(${X}px,${Y}px)`; tip.offsetWidth; tip.style.transition = ""; }
+  tip.classList.add("on"); tip.style.transform = `translate(${X}px,${Y}px)`;
 }
-export const hideTip = () => { tip.hidden = true; };
+export const hideTip = () => tip.classList.remove("on");
 export const thumb = (it, cls = "") => {
   const im = h("img", { class: "thumb " + cls, src: "/thumb/" + encodeURIComponent(it.id), alt: "", loading: "lazy" });
   im.addEventListener("error", () => im.replaceWith(h("span", { class: "thumb none " + cls })));
   return im;
 };
 export function empty(title, text, ...actions) {
-  return h("div", { class: "empty" }, h("h3", null, title), h("p", null, text), actions.length ? h("div", { class: "row" }, actions) : null);
+  return h("div", { class: "empty", "data-in": "" }, h("div", { class: "off", "aria-hidden": "true" }, Array.from({ length: 24 }, () => h("i"))), h("h2", null, title), h("p", null, text), actions.length ? h("div", { class: "row" }, actions) : null);
 }
 export const tableOf = (label, heads, rows) => h("details", { class: "astable" }, h("summary", null, label),
   h("div", { class: "scroll" }, h("table", null, h("thead", null, h("tr", null, heads.map((x) => h("th", null, x)))),
     h("tbody", null, rows.map((r) => h("tr", null, r.map((c) => h("td", null, c))))))));
+
+/** A big number that settles into place. `key` names it, so a new value moves from the old one. */
+export const fig = (key, value, fmt = num, cls = "", tween = false) => { const b = h("b", { class: "fig " + cls }); if (tween) b.dataset.tween = "1"; return settle(b, key, value, fmt); };
+/** A question that goes to Claude: a line of text, not a button shape. */
+export const asks = (list, ask, label = "Ask Claude") => h("div", { class: "asks" }, label ? h("span", null, label) : null, list.map((q) => h("button", { class: "ask-l", onclick: () => ask(q) }, h("span", null, q), icon("go"))));

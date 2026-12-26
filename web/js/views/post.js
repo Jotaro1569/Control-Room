@@ -1,5 +1,6 @@
-import { h, api, num, icon, plat, toast, empty, csrfToken, clock, ago, dateTime, Fail } from "../util.js";
-import { accounts, go, refreshState, store } from "../app.js";
+import { h, api, num, icon, plat, toast, empty, csrfToken, clock, ago, dateTime, sure } from "../util.js";
+import { openDialog, move } from "../motion.js";
+import { accounts, go, refreshState, store, rerender } from "../app.js";
 import { ask } from "../chat.js";
 
 const KINDS = [["28", "Science & Technology"], ["2", "Autos & Vehicles"], ["19", "Travel & Events"], ["20", "Gaming"], ["27", "Education"], ["26", "Howto & Style"], ["24", "Entertainment"], ["22", "People & Blogs"], ["17", "Sports"], ["10", "Music"], ["1", "Film & Animation"]];
@@ -18,14 +19,14 @@ const titleOf = (p) => p.body.youtube.title || (p.body.instagram.caption || "").
 
 async function list() {
   const { posts } = await api("/api/posts");
-  if (posts.some((p) => p.state === "publishing")) poll = setTimeout(() => location.hash === "#/post" && go("#/post"), 1500);
+  if (posts.some((p) => p.state === "publishing")) poll = setTimeout(() => location.hash === "#/post" && rerender(), 1500);
   const row = (p) => h("li", null, h("a", { href: "#/post/" + p.id }, h("span", { class: "pt" }, h("b", null, titleOf(p)), h("small", null, p.author === "claude" ? "Written by Claude, " : "", p.state === "draft" ? "changed " + ago(p.updated_at) : dateTime(p.updated_at))),
     h("span", { class: "pp" }, p.body.targets.map((t) => nameOf(t) ? plat(nameOf(t).platform) : null)), h("span", { class: "ps" }, Object.values(p.results).map((r) => h("em", { class: r.state }, badge(r))), p.state === "draft" && !Object.keys(p.results).length ? h("em", null, p.media ? "Draft" : "Needs a video") : null)));
   const drafts = posts.filter((p) => p.state === "draft"), sent = posts.filter((p) => p.state !== "draft");
-  return h("div", null, h("header", { class: "page-head" }, h("div", null, h("h1", null, "Post a video"), h("p", { class: "sub" }, "Nothing goes out until you press the post button on the final check.")), h("a", { class: "btn primary", href: "#/post/new" }, icon("plus"), "New post")),
+  return h("div", { class: "posting" }, h("header", { class: "page-head", "data-in": "" }, h("div", null, h("h1", null, "Post a video"), h("p", { class: "sub" }, "Nothing goes out until you press the post button on the final check.")), h("a", { class: "btn primary", href: "#/post/new" }, icon("plus"), "New post")),
     posts.length ? null : empty("No drafts yet", "Start one yourself, or ask Claude to write the title and caption from what works on your channel.", h("a", { class: "btn primary", href: "#/post/new" }, "New post"), h("button", { class: "btn", onclick: () => ask("Write a draft post for my next video. Ask me what it's about first.") }, "Ask Claude to write one")),
-    drafts.length ? h("section", { class: "panel" }, h("h3", null, "Drafts"), h("ul", { class: "posts" }, drafts.map(row))) : null,
-    sent.length ? h("section", { class: "panel" }, h("h3", null, "Sent"), h("ul", { class: "posts" }, sent.map(row))) : null);
+    drafts.length ? h("section", { class: "sec", "data-in": "" }, h("h2", null, "Drafts"), h("ul", { class: "posts" }, drafts.map(row))) : null,
+    sent.length ? h("section", { class: "sec", "data-in": "" }, h("h2", null, "Sent"), h("ul", { class: "posts" }, sent.map(row))) : null);
 }
 
 async function editor(id) {
@@ -43,9 +44,9 @@ async function editor(id) {
   const file = h("input", { type: "file", accept: "video/mp4,video/quicktime,.mp4,.mov,.m4v", class: "sr", id: "file", onchange: () => file.files[0] && upload(file.files[0]) });
   function drawFile(prog) {
     const m = p.media;
-    drop.replaceChildren(...(prog !== undefined ? [h("div", { class: "drop-in" }, h("p", null, "Copying the video into the app"), h("progress", { value: prog, max: 1 }))]
+    drop.replaceChildren(...(prog !== undefined ? [h("div", { class: "drop-in" }, h("p", null, "Copying the video into the app"), h("progress", { value: prog, max: 1 }), h("b", { class: "fig" }, Math.round(prog * 100) + "%"))]
       : m ? [h("video", { src: "/media/" + m.id, controls: true, playsinline: true, preload: "metadata" }), h("p", null, h("b", null, m.name), h("small", null, `${m.info.width} by ${m.info.height}, ${clock(m.info.duration_s)}, ${(m.size / 1e6).toFixed(1)} MB`)), h("label", { class: "btn", for: "file" }, "Swap the video")]
-        : [h("label", { class: "drop-in", for: "file" }, icon("post"), h("b", null, "Drop the video here, or click to pick it"), h("small", null, "MP4 or MOV. It stays on this PC until you post it."))]), file);
+        : [h("label", { class: "drop-in", for: "file" }, h("span", { class: "off", "aria-hidden": "true" }, Array.from({ length: 14 }, () => h("i"))), h("b", null, "Drop the video here, or click to pick it"), h("small", null, "MP4 or MOV. It stays on this PC until you post it."))]), file);
   }
   function upload(f) {
     const x = new XMLHttpRequest(); x.open("PUT", "/api/media?name=" + encodeURIComponent(f.name)); x.setRequestHeader("X-CSRF", csrfToken);
@@ -74,7 +75,7 @@ async function editor(id) {
     if (ts.some((a) => a.platform === "youtube")) {
       y.category ??= ts.find((a) => a.platform === "youtube").category || "28";
       const local = y.publish_at ? new Date(new Date(y.publish_at) - new Date(y.publish_at).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "";
-      out.push(h("section", { class: "panel form" }, h("h3", null, plat("youtube"), "YouTube"), field("Title", y, "title", { max: 100 }), field("Description", y, "description", { area: 6, max: 5000, bytes: true }), field("Tags", y, "tags", { ph: "separate with commas" }),
+      out.push(h("section", { class: "form" }, h("h2", null, plat("youtube"), "YouTube"), field("Title", y, "title", { max: 100 }), field("Description", y, "description", { area: 6, max: 5000, bytes: true }), field("Tags", y, "tags", { ph: "separate with commas" }),
         choice("Who can see it?", y, "privacy", Object.entries(SEEN), y.privacy === "unlisted" ? "Anyone with the link." : y.privacy === "private" ? "Only you." : null),
         y.privacy === "public" ? h("div", { class: "field" }, h("label", { for: "when" }, "Go public later"), h("div", { class: "row" }, h("input", { id: "when", type: "datetime-local", value: local, onchange: (e) => { y.publish_at = e.target.value ? new Date(e.target.value).toISOString() : null; touch(); forms(); } }), y.publish_at ? h("button", { class: "link", onclick: () => { y.publish_at = null; touch(); forms(); } }, "Post right away instead") : null), h("small", null, "Leave it empty to go public right away. YouTube holds it for you, so your PC can be off.")) : null,
         choice("Is it made for kids?", y, "made_for_kids", [[false, "No"], [true, "Yes"]], "YouTube requires your answer. Made for kids turns off comments and personalised ads."),
@@ -82,22 +83,23 @@ async function editor(id) {
         tick("Show YouTube's altered or synthetic content label", y, "ai_label", "Needed when realistic scenes or voices were made or changed with AI.")));
     }
     const igs = ts.filter((a) => a.platform === "instagram");
-    if (igs.length) out.push(h("section", { class: "panel form" }, h("h3", null, plat("instagram"), "Instagram Reel"), field("Caption", g, "caption", { area: 7, max: 2200 }), capBox,
+    if (igs.length) out.push(h("section", { class: "form" }, h("h2", null, plat("instagram"), "Instagram Reel"), field("Caption", g, "caption", { area: 7, max: 2200 }), capBox,
       tick("Also show it in your feed", g, "share_to_feed", null, true), tick("Add Instagram's AI label", g, "ai_label"),
       h("div", { class: "field" }, h("label", { for: "cov" }, "Cover: second of the video to use"), h("input", { id: "cov", type: "number", min: 0, step: 0.1, value: g.cover_s ?? "", placeholder: "0", oninput: (e) => { g.cover_s = e.target.value === "" ? null : +e.target.value; touch(); } })),
       h("details", { open: igs.some((a) => a.login === "instagram") || !!g.public_url }, h("summary", null, "Send it from a public link instead"), field("Public link to the same video", g, "public_url", { ph: "https://", note: "Only needed if Meta refuses the direct upload, or for the older Instagram sign-in." })),
       h("small", null, "Instagram has no scheduling for apps, so a Reel goes out as soon as you confirm.")));
-    formBox.replaceChildren(...out);
+    const had = formBox.childElementCount; formBox.replaceChildren(...out);
+    if (had && had !== out.length) [...formBox.children].forEach((e) => move(e, { opacity: [0.2, 1], transform: ["translateY(14px)", "none"] }, 420));
   }
   forms(); capCheck();
   const review = h("button", { class: "btn primary", onclick: async () => {
     review.disabled = true;
-    try { dirty = true; await save(); const pv = await api(`/api/post/${id}/preview`, {}); if (pv.errors.length) { errs.replaceChildren(h("div", { class: "alert" }, h("b", null, pv.errors.length === 1 ? "One thing to fix" : pv.errors.length + " things to fix"), h("ul", null, pv.errors.map((e) => h("li", null, e[1]))))); errs.scrollIntoView({ block: "nearest" }); } else confirm(p, pv); } catch (e) { toast(e.message, "bad"); }
+    try { dirty = true; await save(); const pv = await api(`/api/post/${id}/preview`, {}); if (pv.errors.length) { errs.replaceChildren(h("div", { class: "alert" }, h("b", null, pv.errors.length === 1 ? "One thing to fix" : pv.errors.length + " things to fix"), h("ul", null, pv.errors.map((e) => h("li", null, e[1]))))); move(errs.firstChild, { opacity: [0, 1], transform: ["translateY(14px)", "none"] }, 420); errs.scrollIntoView({ block: "nearest" }); } else confirm(p, pv); } catch (e) { toast(e.message, "bad"); }
     review.disabled = false; } }, "Check it before posting");
   return h("div", { class: "editor" }, h("a", { class: "back", href: "#/post" }, icon("back"), "All posts"),
-    h("header", { class: "page-head" }, h("div", null, h("h1", null, p.author === "claude" ? "Draft from Claude" : "New post"), h("p", { class: "sub" }, status)), h("button", { class: "btn", onclick: async () => { if (window.confirm("Delete this draft? The copy of the video inside the app goes too.")) { await api(`/api/post/${id}/delete`, {}); await refreshState(); go("#/post"); } } }, icon("trash"), "Delete draft")),
+    h("header", { class: "page-head", "data-in": "" }, h("div", null, h("h1", null, p.author === "claude" ? "Draft from Claude" : "New post"), h("p", { class: "sub" }, status)), h("button", { class: "btn", onclick: async () => { if (await sure("Delete this draft?", "The copy of the video inside the app goes too.", "Delete draft")) { await api(`/api/post/${id}/delete`, {}); await refreshState(); go("#/post"); } } }, "Delete draft")),
     Object.values(p.results).filter((r) => r.state === "failed").map((r) => h("div", { class: "alert" }, h("b", null, "Not posted to " + r.name), h("p", null, r.message))),
-    h("div", { class: "edit-grid" }, h("div", null, drop), h("div", null, where, formBox, errs, h("div", { class: "row end" }, h("button", { class: "btn", onclick: () => ask("Improve the title and caption of this draft using what works on my channel.") }, icon("chat"), "Ask Claude to improve it"), review))));
+    h("div", { class: "edit-grid" }, h("div", { "data-in": "" }, drop), h("div", { "data-in": "" }, where, formBox, errs, h("div", { class: "row end" }, h("button", { class: "btn", onclick: () => ask("Improve the title and caption of this draft using what works on my channel.") }, "Ask Claude to improve it"), review))));
 }
 
 function facts(p, a) {
@@ -112,19 +114,19 @@ function confirm(p, pv) {
   const one = ts.length === 1 && ts[0].a, how = one && one.platform === "youtube" ? (y.publish_at ? "Schedule on " : { public: "Post publicly to ", unlisted: "Post unlisted to ", private: "Upload privately to " }[y.privacy]) : "Post to ";
   const btn = h("button", { class: "btn primary big", onclick: async () => { btn.disabled = true; btn.textContent = "Starting…"; let bad = null;
     for (const t of ts) try { await api(`/api/post/${p.id}/publish`, { target: t.id, fingerprint: t.fingerprint }); } catch (e) { bad = e.message; break; }
-    d.close(); if (bad) toast(bad, "bad"); await refreshState(); go("#/post/" + p.id); } }, (sample ? "Practice: " : "") + (one ? how + one.name : `Post to ${ts.length} channels`));
-  const d = h("dialog", { class: "confirm", "aria-labelledby": "ct" }, h("header", null, h("h2", { id: "ct" }, "This is exactly what goes out"), h("button", { class: "icon", "aria-label": "Close", onclick: () => d.close() }, icon("close"))),
+    await d.shut(); if (bad) toast(bad, "bad"); await refreshState(); go("#/post/" + p.id); } }, (sample ? "Practice: " : "") + (one ? how + one.name : `Post to ${ts.length} channels`));
+  const d = h("dialog", { class: "confirm", "aria-labelledby": "ct" }, h("header", null, h("h2", { id: "ct" }, "This is exactly what goes out"), h("button", { class: "icon", "aria-label": "Close", onclick: () => d.shut() }, icon("close"))),
     h("div", { class: "confirm-b" }, h("div", { class: "cv" }, h("video", { src: "/media/" + p.media.id, controls: true, playsinline: true }), h("small", null, p.media.name)), h("div", null, pv.warnings.map((w) => h("p", { class: "note" }, w)), ts.map((t) => facts(p, t.a)))),
-    h("footer", null, h("p", null, sample ? "This is sample data, so pressing it only runs a practice. Nothing is posted." : "This button sends it. You can delete the video on the platform later, but not from here."), h("button", { class: "btn", onclick: () => d.close() }, "Go back"), btn));
-  d.addEventListener("close", () => d.remove()); document.body.append(d); d.showModal(); d.querySelector("footer .btn").focus();
+    h("footer", null, h("p", null, sample ? "This is sample data, so pressing it only runs a practice. Nothing is posted." : "This button sends it. You can delete the video on the platform later, but not from here."), h("button", { class: "btn", onclick: () => d.shut() }, "Go back"), btn));
+  openDialog(d); d.querySelector("footer .btn").focus();
 }
 
 function sent(p) {
-  if (p.state === "publishing") poll = setTimeout(() => location.hash === "#/post/" + p.id && go("#/post/" + p.id), 900);
+  if (p.state === "publishing") poll = setTimeout(() => location.hash === "#/post/" + p.id && rerender(), 900);
   const head = { publishing: "Sending it now", sent: Object.values(p.results).every((r) => r.state === "done") ? (Object.values(p.results)[0].sample ? "Practice run finished" : "It's up") : "Finished, with something to check" }[p.state];
-  return h("div", { class: "editor" }, h("a", { class: "back", href: "#/post" }, icon("back"), "All posts"), h("header", { class: "page-head" }, h("div", null, h("h1", null, head), h("p", { class: "sub" }, titleOf(p)))),
-    Object.entries(p.results).map(([id, r]) => h("section", { class: "panel result " + r.state }, h("h3", null, nameOf(id) ? plat(nameOf(id).platform) : null, r.name, h("em", { class: r.state }, badge(r))),
+  return h("div", { class: "editor" }, h("a", { class: "back", href: "#/post" }, icon("back"), "All posts"), h("header", { class: "page-head", "data-in": "" }, h("div", null, h("h1", null, head), h("p", { class: "sub" }, titleOf(p)))),
+    Object.entries(p.results).map(([id, r]) => h("section", { class: "result " + r.state, "data-in": "" }, h("h3", null, nameOf(id) ? plat(nameOf(id).platform) : null, r.name, h("em", { class: r.state }, badge(r))),
       r.state === "sending" ? [h("progress", { value: r.progress || 0, max: 1 }), h("p", { class: "quiet" }, "Keep Control Room open until this finishes.")] : null, r.message ? h("p", null, r.message) : null,
       r.url ? h("a", { class: "btn", href: r.url, target: "_blank", rel: "noopener noreferrer" }, "See it", icon("out")) : null)),
-    p.media ? h("div", { class: "cv" }, h("video", { src: "/media/" + p.media.id, controls: true, playsinline: true })) : null);
+    p.media ? h("div", { class: "cv", "data-in": "" }, h("video", { src: "/media/" + p.media.id, controls: true, playsinline: true })) : null);
 }

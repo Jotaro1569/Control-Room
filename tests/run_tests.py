@@ -862,6 +862,32 @@ class Web(Base):
         time.sleep(.3)
         self.app.workspace = "sample"
 
+    def test_typical_curve_and_covers(self):
+        d = json.loads(self.req("GET", "/api/channel/yt:sample-tech")[1])
+        t = d["typical"]
+        self.assertEqual((t["curve"][0][0], t["curve"][-1][0], len(t["curve"])), (0.0, 1.0, 51))
+        self.assertTrue(all(0 <= v <= 1.3 for _, v in t["curve"]) and 25 < t["length"] < 60)
+        self.assertIsNone(json.loads(self.req("GET", "/api/channel/ig:sample-tech")[1])["typical"])      # Instagram has no curve
+        import xml.dom.minidom
+        from controlroom import covers, demo
+        for i in range(len(covers.TECH)):
+            xml.dom.minidom.parseString(demo.art("yt:sample-tech-%02d" % i))
+        for i in range(len(covers.RIDE)):
+            xml.dom.minidom.parseString(demo.art("yt:sample-ride-%02d" % i))
+
+    def test_the_page_loads_nothing_from_outside(self):
+        web = os.path.join(ROOT, "web")
+        css = open(os.path.join(web, "app.css"), encoding="utf-8").read()
+        for u in re.findall(r"url\(([^)]+)\)", css):
+            self.assertTrue(u.startswith("/") and os.path.exists(os.path.join(web, u.lstrip("/"))), u)
+        self.assertEqual(css.count("{"), css.count("}"))
+        self.assertIn("prefers-reduced-motion:reduce", css)
+        for folder, _, names in os.walk(os.path.join(web, "js")):
+            for n in names:
+                src = open(os.path.join(folder, n), encoding="utf-8").read()
+                for m in re.findall(r'from "(\.[^"]+)"', src):
+                    self.assertTrue(os.path.exists(os.path.join(folder, m)), (n, m))
+
     def test_requests_only_go_to_official_hosts(self):
         for u in ("http://www.googleapis.com/", "https://evil.example/", "https://www.googleapis.com.evil.example/", "https://x@www.googleapis.com/", "https://www.googleapis.com:444/", "file:///etc/passwd"):
             self.assertFalse(net.host_allowed(u, images=True), u)

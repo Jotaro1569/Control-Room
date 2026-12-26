@@ -1,4 +1,5 @@
-import { h, api, icon, toast, csrfToken, ago } from "./util.js";
+import { h, api, icon, toast, csrfToken, ago, asks } from "./util.js";
+import { move, leave } from "./motion.js";
 import { store, refreshState, accounts, rerender } from "./app.js";
 
 let box, log, input, sendBtn, chatId = null, busy = false, panel;
@@ -34,17 +35,22 @@ export function mountChat(el) {
   panel = el;
   log = h("div", { class: "log", tabindex: "0", "aria-label": "Conversation" });
   input = h("textarea", { rows: 1, placeholder: "Ask about your numbers", "aria-label": "Message to Claude", oninput: grow, onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } } });
-  sendBtn = h("button", { class: "send", type: "submit", "aria-label": "Send" }, icon("send"));
+  sendBtn = h("button", { class: "send", type: "submit", "aria-label": "Send" }, icon("up"));
   box = h("form", { class: "ask", onsubmit: (e) => { e.preventDefault(); busy ? stop() : submit(); } }, input, sendBtn);
   const old = h("select", { "aria-label": "Earlier chats", onfocus: () => fillChats(old), onchange: () => open(old.value || null) }, h("option", { value: "" }, "New chat"));
   el.replaceChildren(h("header", null, h("h2", null, "Claude"), old, h("button", { class: "icon chat-close", "aria-label": "Close the chat", onclick: () => toggleChat(false) }, icon("close"))), log, h("p", { class: "ctx" }), box);
   fillChats(old).then(() => open(localStorage.getItem(key())));
   document.addEventListener("workspace", () => { chatId = null; fillChats(old).then(() => open(localStorage.getItem(key()))); });
   document.addEventListener("screen", context);
-  document.addEventListener("escape", () => innerWidth < 1240 && toggleChat(false));
+  document.addEventListener("escape", () => !wide() && chatOpen() && toggleChat(false));
   panel.fill = () => fillChats(old);
   if (localStorage.getItem("chat-shut") === "1") document.body.classList.add("chat-shut");
+  const scrim = h("div", { class: "scrim", onclick: () => toggleChat(false) }); el.after(scrim); settleChat();
+  addEventListener("resize", settleChat);
 }
+const wide = () => innerWidth >= 1240;
+export const chatOpen = () => (wide() ? !document.body.classList.contains("chat-shut") : document.body.classList.contains("chat-on"));
+const settleChat = () => { panel.inert = !chatOpen(); document.dispatchEvent(new Event("chat")); };
 async function fillChats(sel) {
   const { chats } = await api("/api/chats").catch(() => ({ chats: [] }));
   sel.replaceChildren(h("option", { value: "" }, "New chat"), ...chats.map((c) => h("option", { value: c.id, selected: c.id === chatId }, c.title + " (" + ago(c.updated_at) + ")")));
@@ -55,9 +61,10 @@ function context() {
   p.textContent = store.screen.video && t ? "Looking at: " + t.textContent : store.screen.post ? "Looking at this draft" : store.screen.script ? "Looking at this script" : a ? "Looking at: " + a.name : "Looking at all your channels";
 }
 export function toggleChat(on) {
-  const wide = innerWidth >= 1240, cur = wide ? !document.body.classList.contains("chat-shut") : document.body.classList.contains("chat-on"), next = on ?? !cur;
-  if (wide) { document.body.classList.toggle("chat-shut", !next); localStorage.setItem("chat-shut", next ? "0" : "1"); } else document.body.classList.toggle("chat-on", next);
-  if (next) input.focus();
+  const cur = chatOpen(), next = on ?? !cur, had = panel.contains(document.activeElement);
+  if (wide()) { document.body.classList.toggle("chat-shut", !next); localStorage.setItem("chat-shut", next ? "0" : "1"); } else document.body.classList.toggle("chat-on", next);
+  settleChat();
+  if (next) input.focus({ preventScroll: true }); else if (had) document.querySelector(".chat-open")?.focus({ preventScroll: true });
 }
 export function ask(text) { toggleChat(true); input.value = text; grow(); if (!busy) submit(); }
 
@@ -67,22 +74,23 @@ async function open(id) {
     if (d.messages.length) { for (const m of d.messages) add(m.role, m.text, m.meta?.drafts, m.meta?.scripts); log.scrollTop = log.scrollHeight; return; } chatId = null; }
   localStorage.removeItem(key());
   log.append(h("div", { class: "hello" }, h("p", null, "I can read every number here and tell you where people leave and what worked. I write hooks, scripts and captions from your best videos. Posting stays with you."),
-    ["Which video held people best, and why?", "Where do I lose viewers most?", "Give me 3 ideas with hooks, based on what worked"].map((q) => h("button", { class: "chip", onclick: () => ask(q) }, q))));
+    asks(["Which video held people best, and why?", "Where do I lose viewers most?", "Give me 3 ideas with hooks, based on what worked"], ask, null)));
 }
 function add(role, text, drafts, scripts) {
   const m = h("div", { class: "msg " + role }, role === "you" ? h("p", null, text) : markdown(text), (drafts || []).map(draftCard), (scripts || []).map(scriptCard)); log.append(m); return m;
 }
-const draftCard = (id) => h("a", { class: "draft", href: "#/post/" + id, onclick: () => innerWidth < 1240 && toggleChat(false) }, icon("post"), h("span", null, h("b", null, "Draft ready to check"), h("small", null, "Not posted. Open it to add the video.")));
+const draftCard = (id) => h("a", { class: "draft", href: "#/post/" + id, onclick: () => innerWidth < 1240 && toggleChat(false) }, h("span", null, h("b", null, "Draft ready to check"), h("small", null, "Not posted. Open it to add the video.")), icon("go"));
 
-const scriptCard = (id) => h("a", { class: "draft", href: "#/write/" + id, onclick: () => innerWidth < 1240 && toggleChat(false) }, icon("pen"), h("span", null, h("b", null, "Script saved"), h("small", null, "Open it to edit and read it through.")));
+const scriptCard = (id) => h("a", { class: "draft", href: "#/write/" + id, onclick: () => innerWidth < 1240 && toggleChat(false) }, h("span", null, h("b", null, "Script saved"), h("small", null, "Open it to edit and read it through.")), icon("go"));
 
+const pop = (m, el) => { m.append(el); move(el, { opacity: [0, 1], transform: ["translateY(16px)", "none"] }, 520); };
 const stop = () => chatId && api(`/api/chat/${chatId}/stop`, {}).catch(() => 0);
 async function submit() {
   const text = input.value.trim(); if (!text || busy) return;
-  busy = true; input.value = ""; grow(); log.querySelector(".hello")?.remove();
+  busy = true; input.value = ""; grow(); const hi = log.querySelector(".hello"); if (hi) { await leave(hi, { opacity: 0, transform: "translateY(-14px)" }, 160); hi.remove(); }
   sendBtn.replaceChildren(icon("stop")); sendBtn.setAttribute("aria-label", "Stop");
-  add("you", text);
-  const body = h("div"), work = h("p", { class: "work" }, "Thinking"), m = h("div", { class: "msg claude" }, body, work); log.append(m);
+  move(add("you", text), { opacity: [0, 1], transform: ["translateY(26px)", "none"] }, 460);
+  const body = h("div"), workT = h("span", null, "Thinking"), work = h("p", { class: "work" }, h("i"), h("i"), h("i"), h("i"), h("i"), workT), m = h("div", { class: "msg claude" }, body, work); log.append(m); move(m, { opacity: [0, 1] }, 400, { delay: 160 });
   let full = "", near = true, frame = 0;
   const down = () => { if (near) log.scrollTop = log.scrollHeight; };
   log.onscroll = () => { near = log.scrollHeight - log.scrollTop - log.clientHeight < 90; };
@@ -98,15 +106,15 @@ async function submit() {
       while ((i = buf.indexOf("\n\n")) >= 0) {
         const ev = JSON.parse(buf.slice(6, i)); buf = buf.slice(i + 2);
         if (ev.type === "start") { chatId = ev.chat; localStorage.setItem(key(), chatId); }
-        else if (ev.type === "text") { full += ev.text; work.textContent = "Writing"; frame ||= requestAnimationFrame(paint); }
-        else if (ev.type === "tool") { work.textContent = ev.label; down(); }
-        else if (ev.type === "draft") { m.append(draftCard(ev.id)); refreshState(); down(); }
-        else if (ev.type === "script") { m.append(scriptCard(ev.id)); refreshState(); if (location.hash === "#/write/" + ev.id) rerender(); down(); }
+        else if (ev.type === "text") { full += ev.text; workT.textContent = "Writing"; frame ||= requestAnimationFrame(paint); }
+        else if (ev.type === "tool") { workT.textContent = ev.label; down(); }
+        else if (ev.type === "draft") { pop(m, draftCard(ev.id)); refreshState(); down(); }
+        else if (ev.type === "script") { pop(m, scriptCard(ev.id)); refreshState(); if (location.hash === "#/write/" + ev.id) rerender(); down(); }
         else if (ev.type === "error") m.append(h("div", { class: "alert" }, h("p", null, ev.text), ["missing", "signed_out"].includes(ev.kind) ? h("a", { class: "btn", href: "#/connect" }, "Open Connections") : null));
       }
     }
   } catch (e) { m.append(h("div", { class: "alert" }, h("p", null, e.name === "TypeError" ? "Control Room stopped answering. Is it still running?" : e.message))); }
   if (frame) cancelAnimationFrame(frame);
   if (full) paint(); work.remove(); busy = false;
-  sendBtn.replaceChildren(icon("send")); sendBtn.setAttribute("aria-label", "Send"); down(); panel.fill();
+  sendBtn.replaceChildren(icon("up")); sendBtn.setAttribute("aria-label", "Send"); down(); panel.fill();
 }

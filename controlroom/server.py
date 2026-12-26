@@ -139,7 +139,7 @@ def _(h, aid):
                          "lost": [round(max(0, insights.at(pts, it["duration_s"] * i / 24.0) -
                                             insights.at(pts, it["duration_s"] * (i + 1) / 24.0)), 4) for i in range(24)]})
     return {"account": account_json(db, a), "items": [list_row(i, items) for i in items], "days": days, "leak_map": leak,
-            "pattern": insights.channel(items), "works": insights.works(items),
+            "pattern": insights.channel(items), "typical": insights.typical(items), "works": insights.works(items),
             "page": insights.page(a, items, days_raw, db.all("SELECT day,n FROM followers WHERE account_id=? ORDER BY day", aid)),
             "traffic": ex.get("traffic"), "countries": ex.get("countries"),
             "notes": ex.get("notes") or {}}

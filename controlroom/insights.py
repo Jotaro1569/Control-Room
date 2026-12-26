@@ -300,6 +300,16 @@ def channel(items):
     return out
 
 
+def typical(items):
+    """The channel's usual curve and length, for the big graph on its page."""
+    ready = [i for i in items if age_h(i) >= MIN_AGE_H and i.get("retention") and (i.get("duration_s") or 0) > 8]
+    if len(ready) < 3:
+        return None
+    pts = [(curve(i), i["duration_s"]) for i in ready]
+    return {"length": round(median(d for _, d in pts), 1),
+            "curve": [[g / 100.0, round(median(at(p, g / 100.0 * d) for p, d in pts), 4)] for g in range(0, 101, 2)]}
+
+
 def _headline(o):
     if o["curve_n"] >= 3:
         worst = max(o["phases"], key=lambda p: p["lost"])

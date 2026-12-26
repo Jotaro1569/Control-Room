@@ -7,7 +7,9 @@ Control Room runs on your PC and opens in your browser. It reads your YouTube an
 1. Close the black Control Room window. Extract the new zip over your old Control Room folder, and choose **Replace the files** when Windows asks.
 2. Double-click **Start Control Room**. Your channels, sign-ins, drafts and chats are still there, because they live outside that folder.
 
-Press **Refresh** once on each channel, so the app can read your page's name and bio.
+**Coming from 1.0?** Press **Refresh** once on each channel, so the app can read your page's name and bio.
+
+**Want the old look back?** Close the app and extract the 1.1 zip over the same folder in the same way. Both versions use the same data, so nothing is lost either way.
 
 ## 1. Start it (2 minutes)
 
@@ -71,7 +73,7 @@ Numbers refresh every 30 minutes while the app is open.
 Open **Write a script**, or ask Claude for ideas.
 
 1. **The first line:** try three hooks in different shapes. The app times each one and points out common mistakes, like a greeting or a line that takes too long to say.
-2. **The script:** one line per idea. Each line is as wide as it takes to say, and a dashed line marks when your average viewer leaves (or your usual curve shows behind it, on YouTube).
+2. **The script:** one line per idea. Each line is as wide as it takes to say, and an orange line marks when your average viewer leaves (or your usual curve shows behind it, on YouTube).
 3. **Press play on the phone** to read it through at your pace. If your voiceover runs faster or slower, change **Words a minute**: words divided by seconds, times 60.
 4. **The caption:** you see what shows before "more", and what's missing.
 5. **After you post it,** pick the video it became. From then on Claude knows how that hook did.
@@ -82,6 +84,7 @@ These checks catch mistakes. They can't tell which good hook will take off, so t
 
 ## Reading a posted video
 
+- **The strips of light** are your audience. Each strip is a moment in the video, and its height is how many people are still there. Orange is where they left. Move across the strips to read any second, or click one to play the video from there.
 - **Four questions, in order:** did the hook hold them, did the middle, did they pass it on, did they follow. Each is compared with your own usual. Instagram doesn't tell apps who followed from which Reel.
 - **A hit** is 3 times your usual views or more, at the same age.
 - **What your best videos do differently** compares your best and weakest. Under 8 videos, treat it as a hunch.
@@ -118,6 +121,7 @@ The numbers Claude reads go to Anthropic, like anything you type to Claude.
 
 ## If something goes wrong
 
+- **You'd rather have no animation:** turn off **Animation effects** in Windows, under Settings, Accessibility, Visual effects. The app follows that setting.
 - **"Claude just changed this script":** Claude saved while you were typing. You're looking at its version, and **Undo Claude's changes** brings yours back.
 - **"Open it from the start file":** the app was restarted. Double-click Start Control Room again.
 - **An API "isn't turned on":** go back to step 4 under YouTube and check the project name at the top of Google's page.
@@ -128,3 +132,5 @@ The numbers Claude reads go to Anthropic, like anything you type to Claude.
 ## Credits
 
 The hook shapes, stock phrases and writing checks are adapted from [instagram-agent-skill](https://github.com/Jakeschincariol/instagram-agent-skill) by Jake Schincariol, under the MIT License. The licence is in the `licenses` folder. Its scoring was left out on purpose: in its author's own test it couldn't tell a creator's hits from their misses.
+
+The way the screens move (the easing curves, and never hiding anything if an animation can't run) follows the notes in MotionSites' Web Builder skill, also under the MIT License. None of its designs, prompts or media are used. The fonts are Mona Sans and Archivo, under the SIL Open Font License.

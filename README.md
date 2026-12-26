@@ -10,7 +10,7 @@ It's plain Python and JavaScript with nothing to install: no pip packages, no bu
 
 ## What it does
 
-- **Finds where viewers leave.** For YouTube it draws the retention curve second by second, marks the biggest drops and compares the video with that channel's usual. For Instagram it uses skip rate and average watch time.
+- **Finds where viewers leave.** For YouTube it draws the audience as strips of light that fall as people leave, second by second, marks the biggest drops in orange and compares the video with that channel's usual. For Instagram it uses skip rate and average watch time.
 - **Puts both platforms in one place.** Views, watch time, followers, traffic sources and comments come straight from Google's and Meta's official APIs.
 - **Judges a video in four questions.** Did the hook hold them, did the middle, did they pass it on, did they follow. Each is compared with that channel's own usual, never with raw views.
 - **Helps you write the next one.** Three hooks in different shapes, a script timed line by line, a phone preview that reads it through at your pace, and a caption check. A line marks when your average viewer usually leaves.
@@ -18,11 +18,13 @@ It's plain Python and JavaScript with nothing to install: no pip packages, no bu
 - **Posts to YouTube and Instagram.** You see exactly what goes out, then press the button.
 - **Works before you connect anything.** It opens with sample channels, so you can click around first.
 
+![The best videos against the weakest, with their covers and results](docs/screenshots/best-videos.png)
+
 ![Writing a script: three hooks, and a phone preview that reads it through](docs/screenshots/write-a-script.png)
 
 | Where viewers leave | The check before posting |
 |---|---|
-| ![A retention graph with the three biggest drops marked](docs/screenshots/where-viewers-leave.png) | ![The preview that has to be confirmed before anything is posted](docs/screenshots/check-before-posting.png) |
+| ![A retention graph made of vertical strips, with the biggest drops in orange](docs/screenshots/where-viewers-leave.png) | ![The preview that has to be confirmed before anything is posted](docs/screenshots/check-before-posting.png) |
 
 ## Start it
 
@@ -57,9 +59,10 @@ DPAPI can't stop a program that already runs as you, and the numbers Claude read
 
 ## What has been tested
 
-- **Automated:** 63 tests pass on Linux. They use no network: Google, Meta and Claude Code are played by stand-ins.
+- **Automated:** 65 tests pass on Linux. They use no network: Google, Meta and Claude Code are played by stand-ins.
 - **For real:** it runs on a Windows PC, with a real YouTube channel and a real Instagram account connected (version 1.0).
-- **Not confirmed yet:** version 1.1 on Windows, a live Claude answer, and a real post to either platform.
+- **In a browser:** every screen at desktop and phone size, by keyboard, with contrast measured and with reduced motion on (version 1.2, in Chromium).
+- **Not confirmed yet:** version 1.2 on Windows, a live Claude answer, and a real post to either platform.
 
 ```
 python3 tests/run_tests.py
@@ -79,9 +82,13 @@ controlroom/      the app: local server, YouTube, Instagram, posting, chat
   scripts.py      the scripts you write
   mcp_server.py   the thirteen tools Claude gets
 web/              the page: plain JavaScript and CSS
+  js/charts.js    the strips of light and the other charts
+  js/motion.js    how everything moves, with a still version for reduced motion
 tests/            the automated tests
 ```
 
 The hook shapes, stock phrases and writing checks are adapted from [instagram-agent-skill](https://github.com/Jakeschincariol/instagram-agent-skill) by Jake Schincariol, under the [MIT License](licenses/instagram-agent-skill-MIT.txt).
 
-The font is Archivo, under the [SIL Open Font License](licenses/Archivo-OFL.txt). Control Room uses YouTube API Services and isn't made or endorsed by YouTube, Instagram, Meta or Anthropic.
+The easing curves and the rule that nothing stays hidden if an animation can't run follow the notes in MotionSites' Web Builder skill, under the [MIT License](licenses/MotionSites-MIT.txt). None of its designs, prompts or media are used.
+
+The fonts are [Mona Sans](licenses/MonaSans-OFL.txt) and [Archivo](licenses/Archivo-OFL.txt), under the SIL Open Font License. Control Room uses YouTube API Services and isn't made or endorsed by YouTube, Instagram, Meta or Anthropic.
