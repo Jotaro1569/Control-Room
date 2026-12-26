@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Stands in for Claude Code in tests: same flags, same stream format, and it really talks to the MCP server."""
+import json, os, re, subprocess, sys, time
+a = sys.argv[1:]
+if a[:2] == ["auth", "status"]:
+    print(json.dumps({"loggedIn": os.environ.get("FAKE_CLAUDE") != "signed_out"})); sys.exit()
+opt = {x.split("=", 1)[0]: x.split("=", 1)[1] for x in a if "=" in x}
+assert opt["--tools"] == "" and opt["--setting-sources"] == "" and "--strict-mcp-config" in a and opt["--permission-mode"] == "dontAsk"
+assert "ANTHROPIC_API_KEY" not in os.environ
+prompt = sys.stdin.buffer.read().decode("utf-8")
+def out(**k): print(json.dumps(k, ensure_ascii=False), flush=True)
+sid = opt.get("--resume", "11111111-2222-3333-4444-555555555555")
+if os.environ.get("FAKE_CLAUDE") == "signed_out":
+    out(type="result", subtype="success", is_error=True, result="Not logged in · Please run /login", session_id=sid); sys.exit(1)
+if opt.get("--resume") == "gone":
+    print("No conversation found with session ID: gone", file=sys.stderr); sys.exit(1)
+cfg = json.load(open(opt["--mcp-config"], encoding="utf-8"))["mcpServers"]["control-room"]
+srv = subprocess.Popen([cfg["command"], *cfg["args"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env={**os.environ, **cfg["env"]})
+n = [0]
+def rpc(method, **params):
+    n[0] += 1
+    srv.stdin.write((json.dumps({"jsonrpc": "2.0", "id": n[0], "method": method, "params": params}) + "\n").encode()); srv.stdin.flush()
+    return json.loads(srv.stdout.readline())["result"]
+def tool(name, **args):
+    out(type="assistant", session_id=sid, parent_tool_use_id=None, message={"content": [{"type": "tool_use", "name": "mcp__control-room__" + name, "input": args}]})
+    r = rpc("tools/call", name=name, arguments=args)
+    time.sleep(float(os.environ.get("FAKE_DELAY", "0")))
+    return json.loads(r["content"][0]["text"].split("\n", 1)[1])
+def say(t):
+    out(type="stream_event", session_id=sid, parent_tool_use_id=None, event={"type": "content_block_start", "content_block": {"type": "text", "text": ""}})
+    for w in re.findall(r"\S+\s*|\n+", t):
+        out(type="stream_event", session_id=sid, parent_tool_use_id=None, event={"type": "content_block_delta", "delta": {"type": "text_delta", "text": w}})
+        time.sleep(float(os.environ.get("FAKE_DELAY", "0")) / 40)
+out(type="system", subtype="init", session_id=sid, tools=[], mcp_servers=[{"name": "control-room", "status": "connected"}])
+rpc("initialize", protocolVersion="2025-06-18")
+v = re.search(r"Video on screen: id (\S+),", prompt)
+if "draft" in prompt.lower().split("</screen>")[-1]:
+    c = tool("list_channels")
+    tool("prepare_post", channels=[c[0]["id"], c[1]["id"]], youtube_title="The fan that cools by spinning the wrong way", youtube_description="Why a laptop fan runs backwards for a few seconds, and what it is cleaning out.", youtube_tags="laptop, cooling, how it works", instagram_caption="Your laptop fan just ran backwards. On purpose.\n\n#tech #laptop #howitworks")
+    say("I wrote the title, description and caption from what worked on your best video. **Nothing is posted.** Open the draft, add the video and choose who can see it.")
+elif v:
+    r = tool("video_report", video=v.group(1).rstrip(","))
+    d = max(r["drops"], key=lambda x: x["lost"]) if r["drops"] else None
+    say("**%s**\n\n- **Biggest drop:** %d%% of viewers quit around second %d.\n- **Opening:** %d%% were gone by second 3.\n\nWatch those seconds first. Then compare it with [a video that held better](#/video/yt:sample-tech-07)." % (r["verdict"], d["lost"] * 100, d["from_s"], r["lost_in_first_3s"] * 100) if d else r["verdict"])
+else:
+    c = tool("list_channels"); r = tool("list_videos", channel=c[0]["id"], sort="best", limit=1)[0]
+    say("[%s](#/video/%s) held people best: %sx your usual views." % (r["title"], r["id"], r["vs_usual_views"]))
+out(type="result", subtype="success", is_error=False, result="ok", session_id=sid)
+srv.stdin.close(); srv.wait(5)

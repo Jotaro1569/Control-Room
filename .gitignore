@@ -1,0 +1,39 @@
+# Sign-ins and keys. The app keeps its own outside this folder; these lines catch a stray copy.
+client_secret*.json
+client_id*.json
+credentials*.json
+*token*.json
+*.token
+*.pem
+*.key
+*.p12
+.env
+.env.*
+secrets/
+*.bin
+
+# The app's data, if CONTROLROOM_HOME is ever pointed in here
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.log
+*.log.*
+chat/
+media/
+
+# Videos picked for posting
+*.mp4
+*.mov
+
+# Python and system files
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

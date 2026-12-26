@@ -1,0 +1,77 @@
+# Control Room
+
+A dashboard for YouTube Shorts and Instagram Reels that runs on your own PC. It shows the second viewers leave a video, lets you ask Claude why, and posts only after you confirm the exact preview.
+
+It's plain Python and JavaScript with nothing to install: no pip packages, no build step, no server in the cloud.
+
+![The channel page, showing where viewers leave on a typical video](docs/screenshots/channel.png)
+
+*Every screenshot here shows the app's built-in sample data. The channels and numbers are invented.*
+
+## What it does
+
+- **Finds where viewers leave.** For YouTube it draws the retention curve second by second, marks the biggest drops and compares the video with that channel's usual. For Instagram it uses skip rate and average watch time.
+- **Puts both platforms in one place.** Views, watch time, followers, traffic sources and comments come straight from Google's and Meta's official APIs.
+- **Has Claude built in.** The chat runs the Claude Code on your PC, signed in to your own plan. It can read the numbers and write drafts. It has no tool that posts.
+- **Posts to YouTube and Instagram.** You see exactly what goes out, then press the button.
+- **Works before you connect anything.** It opens with sample channels, so you can click around first.
+
+| Where viewers leave | The check before posting |
+|---|---|
+| ![A retention graph with the three biggest drops marked](docs/screenshots/where-viewers-leave.png) | ![The preview that has to be confirmed before anything is posted](docs/screenshots/check-before-posting.png) |
+
+## Start it
+
+You need Python 3.9 or newer.
+
+1. Press **Code**, then **Download ZIP**, and extract it. Or clone the repo.
+2. On Windows, double-click **Start Control Room.bat**. On macOS or Linux, run `./start.sh`.
+3. Your browser opens with the sample channels.
+
+To see your own channels, follow [SETUP.md](SETUP.md). YouTube needs a free Google sign-in of your own (about 10 minutes, once), Instagram needs a token from your own Meta app, and the chat needs [Claude Code](https://code.claude.com/docs/en/setup).
+
+## How sign-ins are kept safe
+
+- **Outside this folder.** Tokens, databases and logs go in `%LOCALAPPDATA%\ControlRoom` on Windows, so the code folder never holds a login.
+- **Encrypted on Windows.** Each sign-in is sealed with DPAPI for your Windows account. On macOS and Linux the files are only locked to your user, not encrypted, and the app says so.
+- **Only this PC.** The server listens on `127.0.0.1`. It checks the Host and Origin of requests, and needs a session cookie that only the browser window it opened has.
+- **A short list of hosts.** Requests go only to Google's and Meta's API and image hosts. Tokens travel in headers, and the log hides anything shaped like one.
+- **Google sign-in** uses the system browser with PKCE, so your password never passes through the app.
+- **Posting is tied to the preview.** The preview carries a fingerprint of the video's bytes, the words and the settings. If any of them changes, the app refuses to post.
+
+DPAPI can't stop a program that already runs as you, and the numbers Claude reads go to Anthropic, like anything you type to Claude.
+
+## What it can't do
+
+- Instagram doesn't give apps a second-by-second curve, so Reels show skip rate and average watch time only.
+- YouTube's watch data arrives 2 to 3 days after posting, and Instagram's full numbers can take 2 days.
+- YouTube doesn't give apps "viewed or swiped away". The video page links to Studio for that.
+- Instagram posts go out right away, because Meta has no scheduling for apps.
+- Meta may refuse a video sent straight from the PC. The app then asks for a public link to the same file.
+
+## What has been tested
+
+- **Automated:** 48 tests pass on Linux. They use no network: Google, Meta and Claude Code are played by stand-ins.
+- **For real:** it runs on a Windows PC, with a real YouTube channel and a real Instagram account connected.
+- **Not confirmed yet:** a live Claude answer, and a real post to either platform.
+
+```
+python3 tests/run_tests.py
+```
+
+The chat tests use a stand-in script that needs macOS or Linux.
+
+## How it's built
+
+```
+controlroom/      the app: local server, YouTube, Instagram, posting, chat
+  net.py          the only file that reaches the internet
+  secretstore.py  encrypted sign-ins
+  insights.py     finds the drops and compares videos
+  posts.py        drafts, the preview fingerprint and posting
+  mcp_server.py   the seven tools Claude gets
+web/              the page: plain JavaScript and CSS
+tests/            the automated tests
+```
+
+The font is Archivo, under the [SIL Open Font License](licenses/Archivo-OFL.txt). Control Room uses YouTube API Services and isn't made or endorsed by YouTube, Instagram, Meta or Anthropic.

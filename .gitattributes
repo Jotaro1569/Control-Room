@@ -1,0 +1,7 @@
+* text=auto
+# Stored exactly as is, so the line endings stay right in the ZIP download too
+*.bat -text
+*.sh text eol=lf
+tests/fake_bin/claude text eol=lf
+*.png binary
+*.woff2 binary
