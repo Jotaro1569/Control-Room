@@ -34,7 +34,18 @@ def say(t):
 out(type="system", subtype="init", session_id=sid, tools=[], mcp_servers=[{"name": "control-room", "status": "connected"}])
 rpc("initialize", protocolVersion="2025-06-18")
 v = re.search(r"Video on screen: id (\S+),", prompt)
-if "draft" in prompt.lower().split("</screen>")[-1]:
+w = re.search(r"Script on screen: id (\w+)\.", prompt)
+if w and "script" in prompt.lower().split("</screen>")[-1]:
+    c = tool("list_channels")[0]["id"]
+    tool("writing_brief", channel=c); tool("writing_guide", topic="script"); cur = tool("list_scripts", script=w.group(1))
+    beats = [{"say": "Your phone chip can't exist without that light.", "card": "NO LIGHT, NO CHIP", "shot": "Phone splits open down to the chip"},
+             {"say": "One laser flattens the drop. The second blows it up.", "card": "HIT TWICE", "shot": "Drop becomes a disc, then plasma"},
+             {"say": "Would you stand next to it?", "card": "WOULD YOU?", "shot": "Tiny person beside the machine"},
+             {"say": "Mirrors catch the flash and draw the chip, metal drop by metal drop.", "card": "", "shot": "Light bounces across six mirrors"}]
+    tool("check_script", channel=c, hooks=cur["body"]["hooks"], pick=cur["body"]["pick"], beats=beats)
+    r = tool("save_script", script=w.group(1), beats=beats)
+    say("I finished it from the hook you picked, about **%d seconds**. The question sits mid-video this time.\n\nCheck the two-laser fact with the maker before you film. [Open the script](#/write/%s)." % (r["seconds"], r["script"]))
+elif "draft" in prompt.lower().split("</screen>")[-1]:
     c = tool("list_channels")
     tool("prepare_post", channels=[c[0]["id"], c[1]["id"]], youtube_title="The fan that cools by spinning the wrong way", youtube_description="Why a laptop fan runs backwards for a few seconds, and what it is cleaning out.", youtube_tags="laptop, cooling, how it works", instagram_caption="Your laptop fan just ran backwards. On purpose.\n\n#tech #laptop #howitworks")
     say("I wrote the title, description and caption from what worked on your best video. **Nothing is posted.** Open the draft, add the video and choose who can see it.")

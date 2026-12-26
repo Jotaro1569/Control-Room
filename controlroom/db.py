@@ -29,10 +29,14 @@ CREATE TABLE IF NOT EXISTS posts(
 CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY, title TEXT, session TEXT, created_at REAL, updated_at REAL);
 CREATE TABLE IF NOT EXISTS messages(
   id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT, role TEXT, text TEXT, meta TEXT DEFAULT '{}', ts REAL);
+CREATE TABLE IF NOT EXISTS scripts(
+  id TEXT PRIMARY KEY, author TEXT, account_id TEXT, item_id TEXT, body TEXT, previous TEXT, created_at REAL,
+  updated_at REAL, claude_at REAL);
+CREATE TABLE IF NOT EXISTS followers(account_id TEXT, day TEXT, n INTEGER, PRIMARY KEY(account_id, day));
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 """
 JSON_COLS = {"extra", "stats", "retention", "traffic", "daily", "comment_sample", "notes", "metrics", "info",
-             "body", "results", "meta"}
+             "body", "results", "meta", "previous"}
 
 
 class DB:
@@ -101,9 +105,17 @@ class DB:
         """Everything the app holds about one account, gone in one step."""
         with self.tx() as cx:
             cx.execute("DELETE FROM snapshots WHERE item_id IN (SELECT id FROM items WHERE account_id=?)", (account_id,))
-            for t in ("items", "days"):
+            for t in ("items", "days", "followers"):
                 cx.execute("DELETE FROM %s WHERE account_id=?" % t, (account_id,))
+            cx.execute("UPDATE scripts SET item_id=NULL WHERE item_id NOT IN (SELECT id FROM items)")
+            cx.execute("DELETE FROM settings WHERE key=?", ("voice:" + account_id,))
             cx.execute("DELETE FROM accounts WHERE id=?", (account_id,))
+
+    def count_followers(self, account_id, n):
+        """One count a day, kept on this PC. Instagram doesn't say which Reel a follower came from."""
+        if n is not None:
+            self.run("INSERT INTO followers VALUES(?,?,?) ON CONFLICT(account_id,day) DO UPDATE SET n=excluded.n",
+                     account_id, time.strftime("%Y-%m-%d"), int(n))
 
     def prune(self, days=30):
         """YouTube's API rules: copies of its data are refreshed or deleted within 30 days."""

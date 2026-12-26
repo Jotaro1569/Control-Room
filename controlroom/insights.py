@@ -5,6 +5,7 @@ the same channel. It is not a YouTube or Instagram metric, and the interface say
 """
 import math
 import time
+from datetime import datetime
 from statistics import median
 
 DAY = 86400
@@ -96,6 +97,20 @@ def share_rate(it):
     return ((st.get("saves") or 0) + (st.get("shares") or 0)) / base
 
 
+def send_rate(it):
+    """Shares on their own: someone put their name on it."""
+    st = it.get("stats") or {}
+    base = st.get("reach") or st.get("analytics_views")
+    return None if not base or st.get("shares") is None else st["shares"] / base
+
+
+def follow_rate(it):
+    """New followers per view. YouTube reports this per video; Instagram doesn't for Reels."""
+    st = it.get("stats") or {}
+    base = st.get("analytics_views")
+    return None if it.get("platform") != "youtube" or not base or st.get("follows") is None else st["follows"] / base
+
+
 def like_rate(it):
     return (it["likes"] / it["views"]) if it.get("views") and it.get("likes") is not None else None
 
@@ -133,7 +148,8 @@ def usual(it, items):
     return {"n": len(ps), "curve_n": len(curves), "curve": line,
             "hold3": med([hold3(p) for p in ps]), "avg_pct": med([(p.get("stats") or {}).get("avg_pct") for p in ps]),
             "avg_s": med([(p.get("stats") or {}).get("avg_s") for p in ps]),
-            "share_rate": med([share_rate(p) for p in ps]), "like_rate": med([like_rate(p) for p in ps]),
+            "share_rate": med([share_rate(p) for p in ps]), "send_rate": med([send_rate(p) for p in ps]),
+            "follow_rate": med([follow_rate(p) for p in ps]), "like_rate": med([like_rate(p) for p in ps]),
             "engaged": med([engaged(p) for p in ps]), "length": med([p.get("duration_s") for p in ps]),
             "views": med([p.get("views") for p in ps])}
 
@@ -193,11 +209,17 @@ def analyse(it, items):
         elif sr < u["share_rate"] * 0.4 and (st.get("reach") or st.get("analytics_views") or 0) > 200:
             add("bad", "Few saves or shares", "The rate is %.1fx your usual." % (sr / u["share_rate"]),
                 "Add one thing worth keeping: a number, a setting or a check they can do.", 1)
+    fr = follow_rate(it)
+    if (fr is not None and enough and u["follow_rate"] and idx and idx["value"] >= 1.3 and fr < u["follow_rate"] * 0.6
+            and (st.get("analytics_views") or 0) >= 300):
+        add("info", "Views, but few subscribers", "It did well and brought fewer subscribers per view than your usual.",
+            "The video isn't the problem. Say what the channel is about near the end, and check your page.", 2)
     if idx and idx["value"] < 0.6 and not any(f["level"] == "bad" and f["strength"] >= 2 for f in F) and h3 is not None:
         add("info", "Shown to fewer people", "The people who saw it stayed about as long as usual, so the video wasn't "
             "the problem. It was shown to fewer people.", "Topic and timing are the things to change, not the edit.", 2)
     F.sort(key=lambda f: ({"bad": 0, "good": 1, "info": 2}[f["level"]], -f["strength"]))
     return {"index": idx, "usual": u, "leaks": lk, "replays": replays(it), "hold3": h3, "engaged": engaged(it),
+            "tests": tests(it, u), "tier": tier(idx),
             "findings": F, "verdict": verdict(it, h3, lk, idx), "young": young,
             "confidence": "good" if enough and u["n"] >= 6 else "early" if enough else "thin"}
 
@@ -230,6 +252,29 @@ def verdict(it, h3, lk, idx):
     if idx:
         return "%s views, %.1fx what your videos usually have at this age." % (format(it["views"], ","), idx["value"])
     return "Not enough watch data to say why people leave this one."
+
+
+def tier(idx):
+    v = idx["value"] if idx else None
+    return None if v is None else "hit" if v >= 3 else "good" if v >= 1.5 else "low" if v < 0.6 else "normal"
+
+
+def tests(it, u):
+    """Four questions, in the order they matter: did the hook hold, the middle, did they pass it on, did they follow."""
+    st, dur, enough = it.get("stats") or {}, it.get("duration_s"), u["n"] >= 3
+    rows = [("hook", "Did the hook hold them?", hold3(it), u["hold3"], 0.07, None),
+            ("middle", "Did the middle hold them?", st.get("avg_pct"), u["avg_pct"], None, 0.15),
+            ("sent", "Did they pass it on?", send_rate(it), u["send_rate"], None, 0.35),
+            ("followed", "Did they follow?", follow_rate(it), u["follow_rate"], None, 0.35)]
+    out = []
+    for key, q, v, base, step, share in rows:
+        g = None
+        if v is not None and enough and base:
+            gap = step if step is not None else base * share
+            g = "better" if v > base + gap else "worse" if v < base - gap else "usual"
+        out.append({"key": key, "question": q, "value": v, "usual": base if enough else None, "grade": g,
+                    "avg_s": st.get("avg_s") if key == "middle" else None, "length_s": dur if key == "middle" else None})
+    return out
 
 
 PHASES = (("First 3 seconds", 0, 3), ("3 seconds to halfway", 3, None), ("Second half", None, None))
@@ -267,3 +312,102 @@ def _headline(o):
             return s + ", and people see %s of it." % pct(o["avg_pct"])
         return s + "."
     return None
+
+
+# ------------------------------------------------------------------ what works here
+LENGTHS = ((0, 15, "Under 15 s"), (15, 30, "15 to 30 s"), (30, 45, "30 to 45 s"), (45, 60, "45 to 60 s"), (60, 10 ** 9, "Over a minute"))
+PARTS = (("hold3", "stayed past 3 seconds", hold3), ("avg_pct", "of the video watched", lambda i: (i.get("stats") or {}).get("avg_pct")),
+         ("send_rate", "shares per view", send_rate))
+
+
+def works(items):
+    """The best and weakest videos on one channel, and what separates them. Only judged against each other."""
+    kind = "reel" if items and items[0]["platform"] == "instagram" else "short"
+    pool = [i for i in items if i["format"] == kind and age_h(i) >= MIN_AGE_H]
+    if len(pool) < 4 and any(i["format"] == "video" for i in items):
+        pool = [i for i in items if i["format"] == "video" and age_h(i) >= MIN_AGE_H]
+    rows = [(index(i, items), i) for i in pool]
+    rows = sorted([(x["value"], i) for x, i in rows if x], key=lambda r: -r[0])
+    n = len(rows)
+    k = 0 if n < 4 else max(2, min(5, n // 3))
+    top, low = rows[:k], rows[-k:] if k else []
+    gaps = []
+    for key, words, f in PARTS:
+        a, b = med([f(i) for _, i in top]), med([f(i) for _, i in low])
+        if a is not None and b is not None and max(a, b) > 0:
+            gaps.append({"key": key, "words": words, "best": round(a, 4), "weakest": round(b, 4), "gap": round((a - b) / max(a, b), 3)})
+    lens = []
+    for lo, hi, name in LENGTHS:
+        xs = [v for v, i in rows if i.get("duration_s") and lo <= i["duration_s"] < hi]
+        if xs:
+            lens.append({"name": name, "n": len(xs), "typical": round(med(xs), 2)})
+    lead = max((g for g in gaps if g["key"] != "send_rate"), key=lambda g: g["gap"], default=None)
+    headline = None
+    if lead and lead["gap"] >= 0.12:
+        if lead["key"] == "hold3":
+            headline = "Your best videos win in the first 3 seconds: %s stay, against %s on your weakest." % (pct(lead["best"]), pct(lead["weakest"]))
+        else:
+            headline = "Your best videos hold people for longer: %s of the video, against %s on your weakest." % (pct(lead["best"]), pct(lead["weakest"]))
+    elif gaps:
+        headline = "Your best and weakest videos hold people about equally, so the topic matters more than the edit."
+    return {"n": n, "k": k, "best": [{"id": i["id"], "title": i["title"], "x": v} for v, i in top],
+            "weakest": [{"id": i["id"], "title": i["title"], "x": v} for v, i in reversed(low)], "gaps": gaps, "lengths": lens,
+            "headline": headline, "sure": "good" if n >= 20 else "early" if n >= 8 else "weak",
+            "average_leaves_s": med([(i.get("stats") or {}).get("avg_s") for _, i in rows])}
+
+
+FOLLOW_LINE = 1.0             # followers per 1,000 views. This app's own cut-off, not an industry number.
+
+
+def page(acc, items, days, history):
+    """Does the page turn views into followers? Checks only what the platforms let an app see."""
+    yt, p = acc["platform"] == "youtube", (acc.get("extra") or {}).get("page") or {}
+    who, out = "subscribers" if yt else "followers", {"rate": None, "basis": None, "problem": False, "checks": [], "ready": bool(p)}
+    views = gained = None
+    if yt:
+        last = [d["metrics"] for d in days[-28:]]
+        views, gained = sum(m.get("views") or 0 for m in last), sum(m.get("subscribersGained") or 0 for m in last)
+        out["basis"] = "%s new subscribers from %s views in the last 28 days with numbers." % (format(gained, ","), format(views, ","))
+    elif acc.get("followers") is not None:
+        views, gained = sum(i.get("views") or 0 for i in items), acc["followers"]
+        out["basis"] = "%s followers in total, and %s views on the posts below." % (format(gained, ","), format(views, ","))
+        if len(history) > 1:
+            d = history[-1]["n"] - history[0]["n"]
+            out["since"] = "%s%d followers since %s." % ("+" if d >= 0 else "", d, datetime.strptime(history[0]["day"], "%Y-%m-%d").strftime("%b %d").replace(" 0", " "))
+    if views and views >= 500:
+        out["rate"] = round(gained * 1000.0 / views, 2)
+        out["problem"] = out["rate"] < FOLLOW_LINE
+    if not p:
+        return out
+
+    def add(state, title, detail):
+        out["checks"].append({"state": state, "title": title, "detail": detail})
+
+    squash = lambda s: "".join(c for c in (s or "").lower() if c.isalnum())
+    name, bio = (p.get("name") or "").strip(), (p.get("bio") or "").strip()
+    if not yt:
+        if not name:
+            add("fix", "The name field is empty", "Instagram search reads it. Use your name plus what you make, in 30 characters.")
+        elif squash(name) == squash(p.get("username")):
+            add("look", "Your name only repeats your handle", "Instagram search reads this field. Add what you make, in 30 characters.")
+        else:
+            add("read", "Name: " + name, "Does it say what you make, in words people search for?")
+    if not bio:
+        add("fix", "The %s is empty" % ("channel description" if yt else "bio"), "Say who it's for and what they'll get, in the first line.")
+    else:
+        first = bio.split("\n")[0].strip()
+        add("read", "First line: “%s”" % (first[:117] + "…" if len(first) > 118 else first), "It should say who this is for and what they get.")
+    if not yt:
+        add("ok", "There's a link", "One link that matches the bio is enough.") if p.get("link") else add(
+            "look", "No link", "Your other channel is a good one to add.")
+    if not p.get("picture"):
+        add("fix", "No profile picture", "Pick one that still reads when it's tiny.")
+    newest = max((i.get("published_at") or 0 for i in items), default=0)
+    if newest:
+        d = int((time.time() - newest) / DAY)
+        add("ok" if d <= 7 else "look", "Last post: %s" % ("today" if d < 1 else "yesterday" if d == 1 else "%d days ago" % d),
+            "A page looks alive with a post in the last week.")
+    out["unseen"] = ("%s doesn't show apps your %s. Look at those yourself." % (
+        ("YouTube", "links, layout or how the channel page looks") if yt else ("Instagram", "pinned posts, covers, highlights or stories")))
+    out["who"] = who
+    return out

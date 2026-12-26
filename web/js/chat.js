@@ -1,12 +1,12 @@
 import { h, api, icon, toast, csrfToken, ago } from "./util.js";
-import { store, refreshState, accounts } from "./app.js";
+import { store, refreshState, accounts, rerender } from "./app.js";
 
 let box, log, input, sendBtn, chatId = null, busy = false, panel;
 const key = () => "chat:" + store.state.workspace;
 
 /** Markdown, small and safe: builds nodes, never HTML. Only links inside this app work. */
 function inline(t) {
-  const out = [], rx = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\[[^\]\n]+\]\(#\/(?:video|post|channel)\/[\w:.\-]+\)|\*[^*\n]+\*)/g; let i = 0;
+  const out = [], rx = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\[[^\]\n]+\]\(#\/(?:video|post|channel|write)\/[\w:.\-]+\)|\*[^*\n]+\*)/g; let i = 0;
   for (const m of t.matchAll(rx)) {
     out.push(t.slice(i, m.index)); const x = m[0]; i = m.index + x.length;
     if (x.startsWith("**")) out.push(h("strong", null, inline(x.slice(2, -2))));
@@ -52,7 +52,7 @@ async function fillChats(sel) {
 const grow = () => { input.style.height = "auto"; input.style.height = Math.min(160, input.scrollHeight) + "px"; };
 function context() {
   const p = panel.querySelector(".ctx"), a = accounts().find((x) => x.id === store.screen.channel), t = document.querySelector("#main .v-head h1");
-  p.textContent = store.screen.video && t ? "Looking at: " + t.textContent : store.screen.post ? "Looking at this draft" : a ? "Looking at: " + a.name : "Looking at all your channels";
+  p.textContent = store.screen.video && t ? "Looking at: " + t.textContent : store.screen.post ? "Looking at this draft" : store.screen.script ? "Looking at this script" : a ? "Looking at: " + a.name : "Looking at all your channels";
 }
 export function toggleChat(on) {
   const wide = innerWidth >= 1240, cur = wide ? !document.body.classList.contains("chat-shut") : document.body.classList.contains("chat-on"), next = on ?? !cur;
@@ -64,15 +64,17 @@ export function ask(text) { toggleChat(true); input.value = text; grow(); if (!b
 async function open(id) {
   chatId = id || null; log.replaceChildren();
   if (chatId) { localStorage.setItem(key(), chatId); const d = await api("/api/chat/" + chatId).catch(() => ({ messages: [] }));
-    if (d.messages.length) { for (const m of d.messages) add(m.role, m.text, m.meta?.drafts); log.scrollTop = log.scrollHeight; return; } chatId = null; }
+    if (d.messages.length) { for (const m of d.messages) add(m.role, m.text, m.meta?.drafts, m.meta?.scripts); log.scrollTop = log.scrollHeight; return; } chatId = null; }
   localStorage.removeItem(key());
-  log.append(h("div", { class: "hello" }, h("p", null, "I can read every number on this screen and tell you where people leave, what worked, and what to try next. I can write drafts too. Posting stays with you."),
-    ["Which video held people best, and why?", "Where do I lose viewers most?", "Give me 3 ideas based on what worked"].map((q) => h("button", { class: "chip", onclick: () => ask(q) }, q))));
+  log.append(h("div", { class: "hello" }, h("p", null, "I can read every number here and tell you where people leave and what worked. I write hooks, scripts and captions from your best videos. Posting stays with you."),
+    ["Which video held people best, and why?", "Where do I lose viewers most?", "Give me 3 ideas with hooks, based on what worked"].map((q) => h("button", { class: "chip", onclick: () => ask(q) }, q))));
 }
-function add(role, text, drafts) {
-  const m = h("div", { class: "msg " + role }, role === "you" ? h("p", null, text) : markdown(text), (drafts || []).map(draftCard)); log.append(m); return m;
+function add(role, text, drafts, scripts) {
+  const m = h("div", { class: "msg " + role }, role === "you" ? h("p", null, text) : markdown(text), (drafts || []).map(draftCard), (scripts || []).map(scriptCard)); log.append(m); return m;
 }
 const draftCard = (id) => h("a", { class: "draft", href: "#/post/" + id, onclick: () => innerWidth < 1240 && toggleChat(false) }, icon("post"), h("span", null, h("b", null, "Draft ready to check"), h("small", null, "Not posted. Open it to add the video.")));
+
+const scriptCard = (id) => h("a", { class: "draft", href: "#/write/" + id, onclick: () => innerWidth < 1240 && toggleChat(false) }, icon("pen"), h("span", null, h("b", null, "Script saved"), h("small", null, "Open it to edit and read it through.")));
 
 const stop = () => chatId && api(`/api/chat/${chatId}/stop`, {}).catch(() => 0);
 async function submit() {
@@ -99,6 +101,7 @@ async function submit() {
         else if (ev.type === "text") { full += ev.text; work.textContent = "Writing"; frame ||= requestAnimationFrame(paint); }
         else if (ev.type === "tool") { work.textContent = ev.label; down(); }
         else if (ev.type === "draft") { m.append(draftCard(ev.id)); refreshState(); down(); }
+        else if (ev.type === "script") { m.append(scriptCard(ev.id)); refreshState(); if (location.hash === "#/write/" + ev.id) rerender(); down(); }
         else if (ev.type === "error") m.append(h("div", { class: "alert" }, h("p", null, ev.text), ["missing", "signed_out"].includes(ev.kind) ? h("a", { class: "btn", href: "#/connect" }, "Open Connections") : null));
       }
     }

@@ -65,6 +65,24 @@ export default async function channel(id) {
   };
   drawRange();
 
+  // What separates the hits from the misses, and whether the page turns views into followers.
+  const w = d.works, pg = d.page, W = { hold3: ["Stayed past 3 seconds", pct], avg_pct: ["Share watched", pct], send_rate: [yt ? "Shares per 1,000 views" : "Shares per 1,000 reached", (x) => (x * 1000).toFixed(1)] };
+  const vlist = (label, xs, cls) => h("div", null, h("h4", null, label), h("ul", { class: "wk-v" }, xs.map((x) => h("li", null, h("a", { href: "#/video/" + x.id }, x.title), h("b", { class: cls }, times(x.x))))));
+  const works = w.k ? h("section", { class: "panel wk" }, h("h3", null, "What your best videos do differently"), w.headline ? h("p", { class: "wk-h" }, w.headline) : null,
+    h("div", { class: "wk-g" }, w.gaps.map((g) => { const [l, f] = W[g.key], max = Math.max(g.best, g.weakest) * 1.12, lo = Math.min(g.best, g.weakest) / max * 100, hi = Math.max(g.best, g.weakest) / max * 100;
+      return h("div", { class: "wk-r" }, h("span", null, l), h("div", { class: "db", role: "img", "aria-label": `Best ${f(g.best)}, weakest ${f(g.weakest)}` }, h("i", { style: { left: lo + "%", width: hi - lo + "%" } }), h("u", { class: "lo", style: { left: (g.weakest / max) * 100 + "%" } }), h("u", { class: "hi", style: { left: (g.best / max) * 100 + "%" } })), h("small", null, h("b", null, f(g.best)), " against " + f(g.weakest))); })),
+    h("ul", { class: "legend" }, h("li", null, h("i", { class: "sw dot-hi" }), `Best ${w.k}`), h("li", null, h("i", { class: "sw dot-lo" }), `Weakest ${w.k}`)),
+    h("div", { class: "wk-l" }, vlist("Best against your usual", w.best, "up"), vlist("Weakest", w.weakest, "down")),
+    w.lengths.length > 1 ? h("p", { class: "quiet" }, "Typical result by length: " + w.lengths.map((x) => `${x.name.toLowerCase()} gets ${times(x.typical)} your usual (${x.n} video${x.n === 1 ? "" : "s"})`).join(", ") + ".") : null,
+    h("p", { class: "quiet" }, w.sure === "weak" ? `Only ${w.n} videos to go on, so treat this as a hunch.` : w.sure === "early" ? `From ${w.n} videos, so it's a first guess.` : `From ${w.n} videos.`),
+    h("div", { class: "row" }, h("button", { class: "btn", onclick: () => ask("Give me 3 ideas for my next video based on my best ones, with a hook for each.") }, icon("chat"), "Get ideas from these"))) : null;
+  const pageBox = h("section", { class: "panel pg" }, h("h3", null, yt ? "Does your page win subscribers?" : "Does your page win followers?"),
+    pg.rate !== null ? h("p", { class: "pg-n" }, h("b", null, pg.rate >= 100 ? num(pg.rate) : pg.rate.toFixed(1)), (yt ? " subscribers" : " followers") + " per 1,000 views") : null, pg.basis ? h("p", { class: "quiet" }, pg.basis, pg.since ? " " + pg.since : "") : null,
+    pg.problem ? h("p", { class: "pg-p" }, h("b", null, "People watch and don't follow."), " That points at the page, not the videos. Fix it before you change your hooks.") : null,
+    pg.checks.length ? h("ul", { class: "pg-c" }, pg.checks.map((x) => h("li", { class: x.state }, h("b", null, x.title), h("span", null, x.detail)))) : h("p", null, "Press Refresh once to read your page's name and bio."),
+    pg.unseen ? h("p", { class: "quiet" }, pg.unseen, " Under 1 per 1,000 is this app's own warning line, not a platform rule.") : null,
+    h("div", { class: "row" }, h("button", { class: "btn", onclick: () => ask("Look at my page and rewrite the name and the first line of the bio. Give me three options for each.") }, icon("chat"), "Rewrite it with Claude")));
+
   const list = h("div");
   const drawList = () => {
     const xs = [...d.items], f = { newest: (x) => -x.published_at, views: (x) => -(x.views ?? -1), best: (x) => -(x.index?.value ?? -1), leaks: (x) => x.hold3 ?? 9 }[sort];
@@ -72,7 +90,7 @@ export default async function channel(id) {
     list.replaceChildren(h("ul", { class: "vids" + (yt ? "" : " ig") }, h("li", { class: "vh", "aria-hidden": "true" }, h("span", null, "Video"), h("span", null, "Views"), h("span", null, "Against your usual"), h("span", null, yt ? "Gone by 3\u00a0s" : "Skipped in 3\u00a0s"), h("span", null, "Share watched"), yt ? h("span", null, "Watching, start to end") : null),
       xs.map((v) => h("li", null, h("a", { href: "#/video/" + v.id }, thumb(v), h("span", { class: "vt" }, h("b", null, v.title), h("small", null, day(v.published_at) + (v.duration_s ? ", " + clock(v.duration_s) : "") + (v.privacy && v.privacy !== "public" ? ", " + v.privacy : ""))),
         h("span", { class: "vn", "data-l": "Views" }, num(v.views)),
-        h("span", { class: "vn", "data-l": "Against usual" }, v.young ? h("small", null, "New") : v.index ? h("span", { class: "idx " + (v.index.value >= 1.4 ? "up" : v.index.value < 0.6 ? "down" : "") }, times(v.index.value)) : "–"),
+        h("span", { class: "vn", "data-l": "Against usual" }, v.young ? h("small", null, "New") : v.index ? h("span", { class: "idx " + (v.index.value >= 1.4 ? "up" : v.index.value < 0.6 ? "down" : "") }, times(v.index.value), v.tier === "hit" ? h("small", { class: "hit-s" }, "Hit") : null) : "–"),
         h("span", { class: "vn", "data-l": yt ? "Gone by 3\u00a0s" : "Skipped" }, v.hold3 === null ? "–" : pct(Math.max(0, 1 - v.hold3))),
         h("span", { class: "vn", "data-l": "Watched" }, pct(v.stats?.avg_pct)), yt ? h("span", { class: "vs" }, v.curve ? spark(v.curve) : h("small", null, v.young ? "In 2 to 3 days" : "No data")) : null)))));
   };
@@ -80,7 +98,7 @@ export default async function channel(id) {
 
   return h("div", null, head, problem(a),
     Object.entries(d.notes).filter(([k]) => k === "analytics").map(([, n]) => h("div", { class: "alert" }, h("b", null, "Watch data didn't load"), h("p", null, n.kind === "disabled" ? "Turn on the YouTube Analytics API in your Google project, then refresh." : n.message))),
-    hero, body,
+    hero, h("div", { class: "two" }, works, pageBox), body,
     d.leak_map.length > 1 ? h("section", { class: "panel" }, h("h3", null, "When people leave, video by video"), h("p", { class: "quiet" }, "Each row runs from the first second to the last. The brighter a block, the more viewers quit there."), leakMap(d.leak_map)) : null,
     h("section", { class: "panel" }, h("div", { class: "panel-h" }, h("h3", null, d.items.length + (d.items.length === 1 ? " video" : " videos")),
       h("label", { class: "pick" }, "Sort by", h("select", { onchange: (e) => { sort = e.target.value; drawList(); } }, [["newest", "Newest"], ["views", "Most views"], ["best", "Best against your usual"], ["leaks", "Weakest opening"]].map(([v, l]) => h("option", { value: v, selected: v === sort }, l))))), list,

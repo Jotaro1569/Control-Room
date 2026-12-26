@@ -48,7 +48,7 @@ export default async function connect() {
       h("button", { class: "btn", onclick: async () => { await api("/api/quit", {}); document.body.replaceChildren(h("div", { class: "empty full" }, h("h3", null, "Control Room is closed"), h("p", null, "Double-click Start Control Room to open it again."))); } }, "Close Control Room")));
 
   return h("div", null, h("header", { class: "page-head" }, h("div", null, h("h1", null, "Connections"), h("p", { class: "sub" }, "You sign in with Google and Meta directly. Passwords never pass through this app."))),
-    connected, h("div", { class: "two even" }, yt, ig), h("div", { class: "two even" }, claude, data), h("p", { class: "quiet foot" }, "Uses YouTube API Services. ", ext("https://www.youtube.com/t/terms", "YouTube Terms"), " ", ext("https://policies.google.com/privacy", "Google Privacy Policy"), " ", ext("https://myaccount.google.com/permissions", "Remove access at Google")));
+    connected, h("div", { class: "two even" }, yt, ig), h("div", { class: "two even" }, claude, data), h("p", { class: "quiet foot" }, "Uses YouTube API Services. ", ext("https://www.youtube.com/t/terms", "YouTube Terms"), " ", ext("https://policies.google.com/privacy", "Google Privacy Policy"), " ", ext("https://myaccount.google.com/permissions", "Remove access at Google"), " The hook shapes and writing checks are adapted from ", ext("https://github.com/Jakeschincariol/instagram-agent-skill", "instagram-agent-skill"), " by Jake Schincariol, under the MIT License."));
 }
 
 async function act(e, fn, done) {

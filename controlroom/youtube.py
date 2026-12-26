@@ -168,6 +168,9 @@ def sync(db, acc, progress=lambda s: None):
             db.run("DELETE FROM days WHERE account_id=?", acc["id"])
             for d in days:
                 db.upsert("days", {"account_id": acc["id"], "day": d.pop("day"), "metrics": d}, ("account_id", "day"))
+        sn = chans[0].get("snippet") or {}
+        extra["page"] = {"name": sn.get("title"), "username": sn.get("customUrl"), "bio": sn.get("description") or "",
+                         "picture": bool(sn.get("thumbnails"))}
         db.upsert("accounts", {**row, "extra": extra, "synced_at": now})
         db.prune()
 

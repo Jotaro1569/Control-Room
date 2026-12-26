@@ -5,6 +5,8 @@ import random
 import time
 from datetime import date, timedelta
 
+from . import scripts
+
 DAY = 86400
 TECH = [  # title, age days, length s, views, first-3s loss, end hold, [(leak second, size)], replay second, share boost
     ("Why your phone screen is 60 tiny mirrors", .4, 34, 1240, None, None, [], None, 1),
@@ -76,8 +78,9 @@ def _daily(rng, views, age):
 def seed(db):
     """Rebuilt on every start so the dates stay recent. Drafts and chats you made in sample mode are kept."""
     now, rng = time.time(), random.Random(7)
+    _script(db, now)
     with db.tx() as cx:
-        for t in ("accounts", "items", "days", "snapshots"):
+        for t in ("accounts", "items", "days", "snapshots", "followers"):
             cx.execute("DELETE FROM " + t)
         for aid, name, handle, foll, plat, rows in (
                 ("yt:sample-tech", "Sample Tech Shorts", "@sample-tech", 1840, "youtube", TECH),
@@ -88,7 +91,10 @@ def seed(db):
                                    "avatar": None, "url": None, "followers": foll, "total_views": tot if plat == "youtube" else None,
                                    "media_count": len(rows), "login": "sample", "can_post": 1, "added_at": now - (90 if "tech" in aid and plat == "youtube" else 80 if plat == "instagram" else 70) * DAY,
                                    "synced_at": now - 540, "sync_state": "ok",
-                                   "extra": _extra(plat, tot)})
+                                   "extra": {**_extra(plat, tot), "page": PAGES[aid]}})
+            if plat == "instagram":
+                for i in range(12, -1, -3):
+                    db.run("INSERT INTO followers VALUES(?,?,?)", aid, (date.today() - timedelta(days=i)).isoformat(), foll - i)
             per_day = {}
             for n, r in enumerate(rows):
                 it = _yt(rng, aid, n, r, now) if plat == "youtube" else _ig(rng, aid, n, r, now)
@@ -108,6 +114,35 @@ def seed(db):
                     "subscribersGained": int(v / 420 + rng.random()), "subscribersLost": int(rng.random() * 1.3)}
                 if plat == "youtube" or i <= 30:
                     db.upsert("days", {"account_id": aid, "day": day, "metrics": m}, ("account_id", "day"))
+
+
+PAGES = {
+    "yt:sample-tech": {"name": "Sample Tech Shorts", "username": "@sample-tech", "picture": True,
+                       "bio": "How the things on your desk really work, in 40 seconds.\nNew Short every few days."},
+    "yt:sample-ride": {"name": "Sample Ride Shorts", "username": "@sample-ride", "picture": True, "bio": ""},
+    "ig:sample-tech": {"name": "Sample Tech", "username": "sample.tech", "picture": True, "bio": "Tech, explained.", "link": ""}}
+SCRIPT = {
+    "title": "The part of your fridge that heats the kitchen", "idea": "A fridge doesn't make cold. It moves heat out of the box and into the room.",
+    "fact": "Any physics textbook on heat pumps covers this. Check the exact figures before filming.", "target": 30, "pace": 150, "pick": 1,
+    "search": "how a fridge works, why is my fridge hot",
+    "hooks": [{"formula": 3, "say": "Nobody tells you your fridge is a heater.", "card": "YOUR FRIDGE IS A HEATER"},
+              {"formula": 22, "say": "Your fridge has never made anything cold.", "card": "IT MAKES NO COLD"},
+              {"formula": 18, "say": "Watch what happens when I put my hand behind a fridge, right here on this black grille.", "card": "FEEL THIS"}],
+    "beats": [{"say": "Put your hand behind it. That warm air is your food's heat.", "card": "THAT'S YOUR FOOD'S HEAT", "shot": "Hand moves behind the fridge, warm glow on the coils"},
+              {"say": "A pump squeezes a gas until it's hotter than the room.", "card": "SQUEEZED = HOT", "shot": "Cutaway of the pump, gas turns orange"},
+              {"say": "The coils on the back dump that heat into your kitchen, and the gas cools down and turns back into a liquid.", "card": "", "shot": "Slow pan along the coils"},
+              {"say": "Then it rushes through a tiny hole and gets freezing.", "card": "MINUS 25 °C", "shot": "Gas turns blue as it expands inside the wall"},
+              {"say": "It soaks up heat from your milk. And round it goes.", "card": "", "shot": "The loop closes, seen from above"},
+              {"say": "So if you leave the door open, does the kitchen get colder?", "card": "DOOR OPEN: COLDER?", "shot": "Door swings open, thermometer appears"}],
+    "caption": "Your fridge is a heat mover, not a cold maker. Here's how a fridge works, in 30 seconds.\n\nSo what happens if you leave the door open all day?\n\n#fridge #howitworks #physics"}
+
+
+def _script(db, now):
+    """One finished example, once. If you delete it, it stays deleted."""
+    if not db.setting("sample_script"):
+        db.set_setting("sample_script", True)
+        db.upsert("scripts", {"id": "samplescript", "author": "you", "account_id": "ig:sample-tech", "item_id": None,
+                              "body": {**scripts.EMPTY, **SCRIPT}, "previous": None, "created_at": now, "updated_at": now})
 
 
 def _extra(plat, tot):

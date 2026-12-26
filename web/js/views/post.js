@@ -35,7 +35,7 @@ async function editor(id) {
   const b = p.body; let saving = null, dirty = false;
   const status = h("span", { class: "quiet" }, "Saved");
   const save = async () => { clearTimeout(saving); if (!dirty) return; dirty = false; status.textContent = "Saving…"; try { await api("/api/post", { id, body: b, media_id: p.media?.id || null }); status.textContent = "Saved"; } catch (e) { dirty = true; status.textContent = "Not saved"; toast(e.message, "bad"); throw e; } };
-  const touch = () => { dirty = true; clearTimeout(saving); saving = setTimeout(() => save().catch(() => 0), 600); errs.replaceChildren(); };
+  const touch = () => { dirty = true; clearTimeout(saving); saving = setTimeout(() => save().catch(() => 0), 600); errs.replaceChildren(); capCheck(); };
   const errs = h("div");
 
   // --- video file
@@ -64,6 +64,8 @@ async function editor(id) {
   const choice = (label, o, k, opts, note) => h("fieldset", { class: "field" }, h("legend", null, label), h("div", { class: "seg" }, opts.map(([v, l]) => h("label", null, h("input", { type: "radio", name: k, checked: o[k] === v, onchange: () => { o[k] = v; touch(); forms(); } }), h("span", null, l)))), note ? h("small", null, note) : null);
   const tick = (label, o, k, note, def) => h("label", { class: "tick" }, h("input", { type: "checkbox", checked: o[k] ?? def ?? false, onchange: (e) => { o[k] = e.target.checked; touch(); } }), h("span", null, label, note ? h("small", null, note) : null));
 
+  const capBox = h("div", { class: "capbox" }); let capT = 0, capWas = null;
+  const capCheck = () => { if (capWas === (b.instagram.caption || "")) return; capWas = b.instagram.caption || ""; clearTimeout(capT); capT = setTimeout(async () => { const k = await api("/api/caption", { text: capWas }).catch(() => null); if (!k) return; capBox.replaceChildren(...(k.empty ? [h("small", null, "Up to 5 hashtags. About 125 characters show before “more”.")] : [h("p", { class: "seen" }, k.visible, k.cut ? h("em", null, "… more") : null), k.checks.length ? h("ul", { class: "issues" }, k.checks.map((x) => h("li", { class: x.level }, h("b", null, x.title), " ", x.detail))) : h("p", { class: "clear" }, "The caption checks out.")])); }, 250); };
   const where = h("div", { class: "field" }), formBox = h("div");
   function forms() {
     where.replaceChildren(h("p", { class: "lab" }, "Where should it go?"), h("div", { class: "targets" }, accounts().map((a) => h("label", { class: a.can_post ? "" : "off" }, h("input", { type: "checkbox", checked: b.targets.includes(a.id), disabled: !a.can_post, onchange: (e) => { b.targets = e.target.checked ? [...b.targets, a.id] : b.targets.filter((x) => x !== a.id); touch(); forms(); } }), plat(a.platform), h("span", null, h("b", null, a.name), a.can_post ? null : h("small", null, "Connected for reading only")))),
@@ -80,14 +82,14 @@ async function editor(id) {
         tick("Show YouTube's altered or synthetic content label", y, "ai_label", "Needed when realistic scenes or voices were made or changed with AI.")));
     }
     const igs = ts.filter((a) => a.platform === "instagram");
-    if (igs.length) out.push(h("section", { class: "panel form" }, h("h3", null, plat("instagram"), "Instagram Reel"), field("Caption", g, "caption", { area: 7, max: 2200, note: "Up to 5 hashtags. The first line is what people see before “more”." }),
+    if (igs.length) out.push(h("section", { class: "panel form" }, h("h3", null, plat("instagram"), "Instagram Reel"), field("Caption", g, "caption", { area: 7, max: 2200 }), capBox,
       tick("Also show it in your feed", g, "share_to_feed", null, true), tick("Add Instagram's AI label", g, "ai_label"),
       h("div", { class: "field" }, h("label", { for: "cov" }, "Cover: second of the video to use"), h("input", { id: "cov", type: "number", min: 0, step: 0.1, value: g.cover_s ?? "", placeholder: "0", oninput: (e) => { g.cover_s = e.target.value === "" ? null : +e.target.value; touch(); } })),
       h("details", { open: igs.some((a) => a.login === "instagram") || !!g.public_url }, h("summary", null, "Send it from a public link instead"), field("Public link to the same video", g, "public_url", { ph: "https://", note: "Only needed if Meta refuses the direct upload, or for the older Instagram sign-in." })),
       h("small", null, "Instagram has no scheduling for apps, so a Reel goes out as soon as you confirm.")));
     formBox.replaceChildren(...out);
   }
-  forms();
+  forms(); capCheck();
   const review = h("button", { class: "btn primary", onclick: async () => {
     review.disabled = true;
     try { dirty = true; await save(); const pv = await api(`/api/post/${id}/preview`, {}); if (pv.errors.length) { errs.replaceChildren(h("div", { class: "alert" }, h("b", null, pv.errors.length === 1 ? "One thing to fix" : pv.errors.length + " things to fix"), h("ul", null, pv.errors.map((e) => h("li", null, e[1]))))); errs.scrollIntoView({ block: "nearest" }); } else confirm(p, pv); } catch (e) { toast(e.message, "bad"); }

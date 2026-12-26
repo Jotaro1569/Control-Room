@@ -38,6 +38,13 @@ export default async function video(id) {
       : v.format === "video" || yt ? "YouTube has no graph for this one. That usually means too few views." : "Instagram sent no watch data for this post."));
   }
 
+  // Four questions in the order they matter. A dot shows this video, the tick shows your usual.
+  const T = { hook: [pct, "stayed past 3 seconds"], middle: [pct, "of it watched on average"], sent: [(x) => (x * 1000).toFixed(1), yt ? "shares per 1,000 views" : "shares per 1,000 people reached"], followed: [(x) => (x * 1000).toFixed(1), "new subscribers per 1,000 views"] };
+  const G = { better: "Better than your usual", worse: "Below your usual", usual: "Your usual" };
+  const tests = a.tests.some((t) => t.value !== null) ? h("ol", { class: "tests" }, a.tests.map((t) => { const [f, unit] = T[t.key], top = Math.max(t.value ?? 0, t.usual ?? 0) * 1.25 || 1, max = t.key === "hook" || t.key === "middle" ? Math.max(1, top / 1.25) : top;
+    return h("li", { class: t.grade || "none" }, h("h3", null, t.question), t.value === null ? h("p", { class: "quiet" }, t.key === "followed" && !yt ? "Instagram doesn't say this per Reel. Your channel page shows it for the whole account." : "No numbers for this yet.")
+      : [h("b", null, f(t.value)), h("span", null, unit), h("div", { class: "tt" }, h("i", { style: { width: (t.value / max) * 100 + "%" } }), t.usual !== null ? h("em", { style: { left: (t.usual / max) * 100 + "%" } }) : null), h("small", null, t.grade ? G[t.grade] + (t.grade === "usual" ? "" : ", " + f(t.usual)) : "Not enough videos to compare")]); })) : null;
+
   const lvl = { bad: "Fix", good: "Keep", info: "Note" };
   const finds = h("section", { class: "panel" }, h("h3", null, "What the numbers say"),
     a.findings.length ? h("ul", { class: "finds" }, a.findings.map((f) => h("li", { class: f.level }, h("em", null, lvl[f.level]), h("div", null, h("b", null, f.title), h("p", null, f.detail), f.fix ? h("p", { class: "fix" }, f.fix) : null))))
@@ -56,11 +63,12 @@ export default async function video(id) {
   return h("div", { class: "video" },
     h("a", { class: "back", href: "#/channel/" + v.account_id }, icon("back"), d.account.name), problem(d.account),
     h("header", { class: "v-head" }, player, h("div", null, h("p", { class: "sub" }, plat(v.platform), dateTime(v.published_at), v.duration_s ? ", " + clock(v.duration_s) + " long" : "", v.privacy && v.privacy !== "public" ? ", " + v.privacy : ""),
-      h("h1", null, v.title), h("p", { class: "verdict" }, a.verdict),
+      h("h1", null, v.title), h("p", { class: "verdict" }, a.verdict), a.tier === "hit" ? h("p", { class: "hit" }, "A hit for this channel: " + times(a.index.value) + " your usual views at this age.") : null,
+      d.script ? h("p", { class: "quiet" }, "Opened with “" + (d.script.hook || "no hook written") + "” ", h("a", { href: "#/write/" + d.script.id }, "See the script")) : null,
       h("div", { class: "row" }, h("button", { class: "btn primary", onclick: () => ask(d.curve.length || st.skip_rate !== undefined ? "Why did people leave this video, and what should I change next time?" : "What can you tell me about this video so far?") }, icon("chat"), "Ask Claude about it"),
         v.url ? h("a", { class: "btn", href: v.url, target: "_blank", rel: "noopener noreferrer" }, "Open on " + (yt ? "YouTube" : "Instagram"), icon("out")) : null,
         yt && !sample ? h("a", { class: "btn", href: `https://studio.youtube.com/video/${v.ext_id}/analytics/tab-reach_viewers/period-default`, target: "_blank", rel: "noopener noreferrer" }, "Open in Studio", icon("out")) : null))),
-    stats, h("div", { class: "two wide-l" }, watch, finds),
+    stats, tests, h("div", { class: "two wide-l" }, watch, finds),
     h("div", { class: "two" }, growth, v.traffic && sourceRows(v.traffic).length ? h("section", { class: "panel" }, h("h3", null, "Where its views come from"), bars(sourceRows(v.traffic))) : null,
       v.comment_sample?.length ? h("section", { class: "panel" }, h("h3", null, "Newest comments"), h("ul", { class: "comments" }, v.comment_sample.slice(0, 8).map((c) => h("li", null, c.text)))) : null),
     yt ? h("p", { class: "quiet foot" }, "YouTube doesn't let apps read “viewed or swiped away”. Engaged views and the first 3 seconds are the closest it shares. The exact figure is in Studio.") : null);

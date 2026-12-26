@@ -159,6 +159,13 @@ def sync(db, acc, progress=lambda s: None):
     uid = acc["ext_id"]
     progress("Reading the account")
     me = g.get(uid, fields="username,name,followers_count,media_count,profile_picture_url")
+    page = {"name": me.get("name"), "username": me.get("username"), "picture": bool(me.get("profile_picture_url"))}
+    try:                                     # asked for on its own, so an account without these still refreshes
+        more = g.get(uid, fields="biography,website")
+        page.update(bio=more.get("biography") or "", link=more.get("website") or "")
+    except ApiError as e:
+        if e.kind in ("expired", "quota", "network"):
+            raise
     raw, after = [], None
     while len(raw) < 100:
         r = g.get(uid + "/media", fields=FIELDS, limit=50, after=after)
@@ -222,7 +229,8 @@ def sync(db, acc, progress=lambda s: None):
         db.upsert("accounts", {"id": acc["id"], "name": me.get("name") or me.get("username"),
                                "handle": "@" + me.get("username", ""), "avatar": me.get("profile_picture_url"),
                                "followers": me.get("followers_count"), "media_count": me.get("media_count"),
-                               "extra": {"notes": notes, "token_expires_at": tok.get("expires_at")}, "synced_at": now})
+                               "extra": {"notes": notes, "token_expires_at": tok.get("expires_at"), "page": page}, "synced_at": now})
+        db.count_followers(acc["id"], me.get("followers_count"))
 
 
 # ------------------------------------------------------------------ posting (called only by posts.publish)

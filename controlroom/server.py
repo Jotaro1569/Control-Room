@@ -17,7 +17,7 @@ import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import VERSION, chat, demo, google_auth, insights, instagram, media, net, paths, posts, secretstore, sync, youtube
+from . import VERSION, chat, craft, demo, google_auth, insights, instagram, media, net, paths, posts, scripts, secretstore, sync, youtube
 from .db import DB
 from .net import ApiError
 
@@ -84,7 +84,7 @@ def brief(it):
 def list_row(it, items):
     a = insights.analyse(it, items)
     pts = insights.curve(it)
-    return {**brief(it), "index": a["index"], "hold3": a["hold3"], "verdict": a["verdict"], "young": a["young"],
+    return {**brief(it), "index": a["index"], "hold3": a["hold3"], "verdict": a["verdict"], "young": a["young"], "tier": a["tier"],
             "curve": [round(insights.at(pts, it["duration_s"] * i / 40.0), 3) for i in range(1, 41)] if pts else None}
 
 
@@ -113,7 +113,7 @@ def _(h):
             "accounts": [account_json(db, a) for a in db.all("SELECT * FROM accounts ORDER BY added_at, id")],
             "real_accounts": len(mine.all("SELECT id FROM accounts")), "google_client": google_auth.has_client(),
             "sending": bool(db.one("SELECT id FROM posts WHERE state='publishing'")),
-            "drafts": len(db.all("SELECT id FROM posts WHERE state='draft'")), "secrets": secretstore.status(),
+            "drafts": len(db.all("SELECT id FROM posts WHERE state='draft'")), "scripts": len(db.all("SELECT id FROM scripts")), "secrets": secretstore.status(),
             "encrypted": secretstore.encrypted()}
 
 
@@ -129,8 +129,8 @@ def _(h, aid):
     if not a:
         raise ApiError("gone", "That channel isn't connected any more.")
     items, ex = items_of(db, aid), a["extra"] or {}
-    days = [{"day": d["day"], **d["metrics"]} for d in
-            db.all("SELECT day,metrics FROM days WHERE account_id=? ORDER BY day", aid)]
+    days_raw = db.all("SELECT day,metrics FROM days WHERE account_id=? ORDER BY day", aid)
+    days = [{"day": d["day"], **d["metrics"]} for d in days_raw]
     leak = []
     for it in items:
         pts = insights.curve(it)
@@ -139,7 +139,9 @@ def _(h, aid):
                          "lost": [round(max(0, insights.at(pts, it["duration_s"] * i / 24.0) -
                                             insights.at(pts, it["duration_s"] * (i + 1) / 24.0)), 4) for i in range(24)]})
     return {"account": account_json(db, a), "items": [list_row(i, items) for i in items], "days": days, "leak_map": leak,
-            "pattern": insights.channel(items), "traffic": ex.get("traffic"), "countries": ex.get("countries"),
+            "pattern": insights.channel(items), "works": insights.works(items),
+            "page": insights.page(a, items, days_raw, db.all("SELECT day,n FROM followers WHERE account_id=? ORDER BY day", aid)),
+            "traffic": ex.get("traffic"), "countries": ex.get("countries"),
             "notes": ex.get("notes") or {}}
 
 
@@ -150,10 +152,12 @@ def _(h, vid):
     if not it:
         raise ApiError("gone", "That video isn't here. It may have been deleted, or it belongs to the other view.")
     items = items_of(db, it["account_id"])
+    scr = db.one("SELECT id,body FROM scripts WHERE item_id=? ORDER BY updated_at DESC LIMIT 1", vid)
     snaps = db.all("SELECT ts,views FROM snapshots WHERE item_id=? AND views IS NOT NULL ORDER BY ts", vid)
     return {"item": {**brief(it), "caption": it["caption"], "ext_id": it["ext_id"], "traffic": it["traffic"],
                      "daily": it["daily"], "notes": it["notes"], "comment_sample": it["comment_sample"]},
             "curve": [[round(s, 2), v] for s, v in insights.curve(it)], "analysis": insights.analyse(it, items),
+            "script": {"id": scr["id"], "hook": scr["body"]["hooks"][scr["body"]["pick"]]["say"]} if scr else None,
             "snapshots": [[s["ts"], s["views"]] for s in snaps][-200:],
             "others": [{"id": o["id"], "title": o["title"]} for o in items if o["id"] != vid and o["retention"]][:25],
             "account": account_json(db, db.one("SELECT * FROM accounts WHERE id=?", it["account_id"]))}
@@ -287,6 +291,84 @@ def _(h, pid):
     return {}
 
 
+# ------------------------------------------------------------------ writing
+@route("GET", "/api/hooks")
+def _(h):
+    return {"hooks": craft.hook_list(), "tested": craft.TESTED}
+
+
+@route("GET", "/api/scripts")
+def _(h):
+    db, out = APP.db, []
+    for s in db.all("SELECT * FROM scripts ORDER BY updated_at DESC LIMIT 100"):
+        b = s["body"]
+        out.append({"id": s["id"], "author": s["author"], "account_id": s["account_id"], "updated_at": s["updated_at"],
+                    "title": b["title"], "hook": b["hooks"][b["pick"]]["say"],
+                    "seconds": craft.check_script(craft.full(b), b["pace"])["seconds"], "posted": bool(s["item_id"])})
+    return {"scripts": out}
+
+
+@route("POST", "/api/script")
+def _(h):
+    d = h.json()
+    return {"id": scripts.save(APP.db, None, d.get("body") or {}, account=d.get("account"))}
+
+
+@route("GET", r"/api/script/(\w+)")
+def _(h, sid):
+    db, s = APP.db, scripts.get(APP.db, sid)
+    vids = db.all("SELECT id,title,published_at FROM items WHERE account_id=? ORDER BY published_at DESC LIMIT 40", s["account_id"] or "")
+    return {**scripts.view(db, s), "videos": vids, "voice": scripts.voice(db, s["account_id"]) if s["account_id"] else None}
+
+
+@route("POST", r"/api/script/(\w+)")
+def _(h, sid):
+    d, db = h.json(), APP.db
+    if (scripts.get(db, sid)["claude_at"] or 0) > float(d.get("seen") or 0):      # Claude wrote while this page was open
+        raise ApiError("newer", "Claude just changed this script, so here is the new version.")
+    scripts.save(db, sid, d.get("body") or {}, account=d.get("account") or "", item=d.get("item"), keep_item="item" not in d)
+    return scripts.view(db, scripts.get(db, sid))
+
+
+@route("POST", r"/api/script/(\w+)/undo")
+def _(h, sid):
+    scripts.undo(APP.db, sid)
+    return {}
+
+
+@route("GET", r"/api/script/(\w+)/text")
+def _(h, sid):
+    return {"text": scripts.as_text(scripts.get(APP.db, sid))}
+
+
+@route("POST", r"/api/script/(\w+)/post")
+def _(h, sid):
+    """Carries the words into a draft. It isn't posted: that still takes the video, the preview and your press."""
+    db, s = APP.db, scripts.get(APP.db, sid)
+    b = s["body"]
+    line = b["title"] or b["hooks"][b["pick"]]["say"]
+    return {"id": posts.save(db, None, {"targets": [s["account_id"]] if s["account_id"] else [],
+                                        "youtube": {"title": line[:100], "description": b["caption"]}, "instagram": {"caption": b["caption"]}})}
+
+
+@route("POST", r"/api/script/(\w+)/delete")
+def _(h, sid):
+    APP.db.run("DELETE FROM scripts WHERE id=?", sid)
+    return {}
+
+
+@route("POST", r"/api/voice/([\w:.-]+)")
+def _(h, aid):
+    if not APP.db.one("SELECT id FROM accounts WHERE id=?", aid):
+        raise ApiError("gone", "That channel isn't connected any more.")
+    return scripts.voice(APP.db, aid, h.json())
+
+
+@route("POST", "/api/caption")
+def _(h):
+    return craft.check_caption(str(h.json().get("text") or "")[:3000])
+
+
 # ------------------------------------------------------------------ chat
 @route("GET", "/api/chats")
 def _(h):
@@ -323,6 +405,8 @@ def screen_note(db, s):
         out.append("Video on screen: id %s, title %s." % (v["id"], json.dumps(v["title"].replace("<", "‹"), ensure_ascii=False)))
     if s.get("post") and db.one("SELECT id FROM posts WHERE id=?", str(s["post"])):
         out.append("Draft on screen: id %s." % s["post"])
+    if s.get("script") and db.one("SELECT id FROM scripts WHERE id=?", str(s["script"])):
+        out.append("Script on screen: id %s." % s["script"])
     return " ".join(out)
 
 

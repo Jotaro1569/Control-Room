@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 os.environ["CONTROLROOM_HOME"] = tempfile.mkdtemp(prefix="cr-test-")
 os.environ["PATH"] = str(ROOT / "tests" / "fake_bin") + os.pathsep + os.environ["PATH"]
 os.environ["ANTHROPIC_API_KEY"] = "sk-should-never-reach-the-chat"
-from controlroom import (chat, demo, google_auth, insights, instagram, mcp_server, media, net, paths, posts,  # noqa: E402
+from controlroom import (chat, craft, demo, google_auth, insights, instagram, mcp_server, media, net, paths, posts, scripts,  # noqa: E402
                          secretstore, server, sync, youtube)
 from controlroom.__main__ import setup_log  # noqa: E402
 from controlroom.db import DB  # noqa: E402
@@ -184,7 +184,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.net = net.TRANSPORT = Fake()
         self.db = DB("mine")
-        for t in ("accounts", "items", "snapshots", "days", "posts", "media", "chats", "messages", "settings"):
+        for t in ("accounts", "items", "snapshots", "days", "posts", "media", "chats", "messages", "settings", "scripts", "followers"):
             self.db.run("DELETE FROM " + t)
 
     def yt(self):
@@ -479,7 +479,8 @@ class Posting(Base):
 class Claude(Base):
     def test_tools_cannot_post_or_reach_secrets(self):
         names = {t["name"] for t in mcp_server.TOOLS}
-        self.assertEqual(names, {"list_channels", "channel_overview", "list_videos", "video_report", "compare_videos", "list_posts", "prepare_post"})
+        self.assertEqual(names, {"list_channels", "channel_overview", "list_videos", "video_report", "compare_videos", "list_posts", "prepare_post",
+                                 "writing_brief", "writing_guide", "check_script", "list_scripts", "save_script", "rank_examples"})
         src = (ROOT / "controlroom" / "mcp_server.py").read_text()
         for word in ("secretstore", "posts.publish", "urllib", "subprocess", "google_auth"):
             self.assertNotIn(word, src)
@@ -524,6 +525,15 @@ class Claude(Base):
         ev2 = list(chat.send(s, ev[0]["chat"], "write a draft", ""))
         self.assertIn("draft", [e["type"] for e in ev2])
         self.assertEqual(len(s.all("SELECT * FROM messages WHERE chat_id=?", ev[0]["chat"])), 4)
+
+    def test_chat_writes_a_script_and_shows_it(self):
+        s = DB("sample")
+        demo.seed(s)
+        sid = scripts.save(s, None, {"hooks": [{"say": "It spins backwards."}]}, account="yt:sample-tech")
+        ev = list(chat.send(s, None, "Write the rest of this script", "Script on screen: id %s." % sid))
+        self.assertIn({"type": "script", "id": sid}, ev)
+        self.assertGreater(len(scripts.get(s, sid)["body"]["beats"]), 2)
+        self.assertEqual(s.all("SELECT * FROM posts WHERE author='claude' AND state!='draft'"), [])
 
     def test_chat_signed_out_and_lost_session(self):
         s = DB("sample")
@@ -575,6 +585,143 @@ class Numbers(Base):
         with self.assertRaises(ValueError):
             media.save_stream(self.db, "x.mp4", io.BytesIO(b"\0" * 64), 64)
         self.assertEqual(self.db.all("SELECT * FROM media"), [])
+
+
+class Writing(Base):
+    def titles(self, r):
+        return [p["title"] for p in r["problems"]]
+
+    def test_bad_openings_are_caught_and_real_ones_are_not(self):
+        bad = craft.check_hook("Hey guys, in this video I'm going to show you something", "")
+        self.assertIn("It opens with a greeting", self.titles(bad))
+        self.assertIn("It announces the video", self.titles(bad))
+        for good in ("This PS5 is running Windows 11.", "There's a GPU in space right now.", "Your fridge has never made anything cold."):
+            r = craft.check_hook(good, "LOOK CLOSER")
+            self.assertEqual(self.titles(r), [], good)
+            self.assertLess(r["seconds"], 3.3)
+        self.assertNotIn("score", json.dumps(craft.check_hook("x y", "z")))
+
+    def test_numbers_and_directions_are_timed_as_spoken(self):
+        self.assertEqual([craft.count(x) for x in ("50,000", "$18,000", "Windows 11", "33%")], [2, 3, 2, 2.5])
+        self.assertEqual(craft.count("[confident] Two words [short pause]"), 2)
+        self.assertAlmostEqual(craft.length("one two three four five", 150), 2.0)
+        self.assertEqual(craft.opening("[calm] The $5.50 board. More here."), "[calm] The $5.50 board.")
+
+    def test_script_flags(self):
+        beats = [{"say": "This chip melts metal."}, {"say": "word " * 20}, {"say": "Follow and save this."}, {"say": "Which one next?"}]
+        r = craft.check_script(beats, 150, 5, leave_s=4)
+        t = [n["title"] for n in r["notes"]]
+        self.assertTrue(r["beats"][1]["flags"])
+        self.assertIn("Your question comes last", t)
+        self.assertIn("It asks for 2 things", t)
+        self.assertEqual(r["average_hears_beat"], 2)
+        self.assertEqual(craft.check_script([], 150)["seconds"], 0)
+
+    def test_caption(self):
+        r = craft.check_caption("#viral hi", [])
+        self.assertIn("It opens on a hashtag", [c["title"] for c in r["checks"]])
+        r = craft.check_caption("A PS5 can run Windows. " + "x" * 200 + " how it works?\n\n#ps5 #a #b #c #d #e", ["how it works", "ps5 windows"])
+        t = [c["title"] for c in r["checks"]]
+        self.assertEqual(len(r["visible"]), 125)
+        self.assertIn("6 hashtags", t)
+        self.assertEqual([c["detail"] for c in r["checks"] if c["title"] == "Search words missing"], ["Work in “ps5 windows” as part of a normal sentence."])
+
+    def test_every_formula_names_its_own_example_or_none(self):
+        self.assertEqual(len(craft.HOOKS), 26)
+        self.assertGreaterEqual(sum(1 for x in craft.HOOKS.values() if craft.formula(x["example"])), 20)
+        self.assertIn("MIT", (ROOT / "licenses" / "instagram-agent-skill-MIT.txt").read_text())
+        self.assertIn("Jake Schincariol", craft.DATA["_credit"])
+
+    def test_save_keeps_known_fields_and_claude_can_be_undone(self):
+        sid = scripts.save(self.db, None, {"title": "T", "evil": 1, "hooks": [{"say": "Mine", "formula": 999}], "beats": [{"say": "one"}]})
+        b = scripts.get(self.db, sid)["body"]
+        self.assertNotIn("evil", b)
+        self.assertEqual((len(b["hooks"]), b["hooks"][0]["formula"]), (3, None))
+        r = mcp_server.Tools(self.db).save_script(script=sid, beats=[{"say": "changed"}])
+        self.assertEqual(r["script"], sid)
+        s = scripts.get(self.db, sid)
+        self.assertEqual((s["body"]["title"], s["body"]["beats"][0]["say"], s["author"]), ("T", "changed", "you"))
+        scripts.undo(self.db, sid)
+        self.assertEqual(scripts.get(self.db, sid)["body"]["beats"][0]["say"], "one")
+
+    def test_brief_uses_this_channels_own_results(self):
+        db = DB("sample")
+        demo.seed(db)
+        t = mcp_server.Tools(db)
+        b = t.writing_brief("yt:sample-tech")
+        self.assertEqual(b["best_here"][0]["title"], "This fan spins backwards on purpose")
+        self.assertGreater(b["best_here"][0]["vs_usual_views"], 3)
+        self.assertGreater(b["best_here"][-1]["vs_usual_views"], b["weakest_here"][-1]["vs_usual_views"])
+        self.assertEqual(b["average_viewer_leaves_at_s"], 20.0)
+        sid = scripts.save(db, None, {"hooks": [{"say": "It spins backwards.", "formula": 22}]}, account="yt:sample-tech")
+        scripts.save(db, sid, {}, item="yt:sample-tech-02", keep_item=False)
+        self.assertEqual(t.writing_brief("yt:sample-tech")["hooks_already_used"][0]["formula"], "Contrarian Flip")
+        self.assertEqual(t.video_report("yt:sample-tech-02")["script"]["hook"]["say"], "It spins backwards.")
+        db.run("DELETE FROM scripts WHERE id=?", sid)
+
+    def test_examples_rank_against_their_own_channel(self):
+        r = mcp_server.Tools(self.db).rank_examples([{"hook": "a", "views": 400000, "usual_views": 390000}, {"hook": "Nobody tells you this", "views": 40000, "usual_views": 1000}])
+        self.assertEqual((r["ranked"][0]["times_usual"], r["ranked"][0]["formula"]["name"], r["ranked"][1]["signal"]), (40.0, "Nobody Tells You", "normal day"))
+        self.assertIn("too few", r["how_sure"])
+
+
+class Audit(Base):
+    def test_four_tests_use_only_what_each_platform_gives(self):
+        db = DB("sample")
+        demo.seed(db)
+        for aid, follow in (("yt:sample-tech", True), ("ig:sample-tech", False)):
+            items = server.items_of(db, aid)
+            it = next(i for i in items if i["title"].startswith("This fan"))
+            t = {x["key"]: x for x in insights.analyse(it, items)["tests"]}
+            self.assertEqual([t[k]["grade"] for k in ("hook", "middle", "sent")], ["better"] * 3)
+            self.assertEqual(t["followed"]["value"] is not None, follow)
+            self.assertEqual(insights.analyse(it, items)["tier"], "hit")
+
+    def test_few_videos_make_no_pattern(self):
+        self.assertEqual(insights.works([])["k"], 0)
+        aid = self.ig()
+        sync.start(self.db, aid, True)
+        w = insights.works(server.items_of(self.db, aid))
+        self.assertEqual(w["sure"], "weak")
+
+    def test_page_reads_only_what_the_api_gives(self):
+        aid = self.ig()
+        self.net.rule("GET", "biography", 200, {"biography": "Tech for people who hate manuals\nmore", "website": ""})
+        sync.start(self.db, aid, True)
+        a, items = self.db.one("SELECT * FROM accounts WHERE id=?", aid), server.items_of(self.db, aid)
+        hist = self.db.all("SELECT day,n FROM followers WHERE account_id=?", aid)
+        self.assertEqual([x["n"] for x in hist], [4])
+        p = insights.page(a, items, [], hist)
+        self.assertTrue(p["problem"])                      # 4 followers after 4,500 views
+        self.assertIn("First line: “Tech for people who hate manuals”", [c["title"] for c in p["checks"]])
+        self.assertIn("pinned", p["unseen"])
+
+    def test_refresh_survives_an_account_without_a_bio(self):
+        aid = self.ig()
+        self.net.rule("GET", "biography", 400, {"error": {"code": 100, "message": "nonexisting field"}})
+        sync.start(self.db, aid, True)
+        a = self.db.one("SELECT * FROM accounts WHERE id=?", aid)
+        self.assertEqual((a["sync_error"], len(server.items_of(self.db, aid))), (None, 5))
+
+    def test_data_from_the_first_version_opens(self):
+        import sqlite3
+        p = paths.home() / "channels.db"
+        self.yt()
+        self.db.run("INSERT OR REPLACE INTO posts VALUES('old1','you',NULL,?,'draft','{}',1,1)", json.dumps({"targets": [], "youtube": {"title": "Kept"}, "instagram": {}}))
+        self.db.cx.close()
+        cx = sqlite3.connect(str(p))
+        cx.execute("DROP TABLE scripts")
+        cx.execute("DROP TABLE followers")
+        cx.commit()
+        cx.close()
+        db = self.db = DB("mine")
+        self.assertEqual(posts_title(db, "old1"), "Kept")
+        self.assertEqual(len(db.all("SELECT id FROM accounts")), 1)
+        self.assertEqual(db.all("SELECT * FROM scripts"), [])
+
+
+def posts_title(db, pid):
+    return db.one("SELECT body FROM posts WHERE id=?", pid)["body"]["youtube"]["title"]
 
 
 class Web(Base):
@@ -680,6 +827,29 @@ class Web(Base):
         st, b, h = self.req("GET", "/media/" + mid, Range="bytes=0-9")
         self.assertEqual((st, len(b), h["Content-Range"]), (206, 10, "bytes 0-9/%d" % len(clip)))
         self.app.workspace = "sample"
+
+    def test_writing_desk_over_http(self):
+        def call(method, path, body=None):
+            st, b, _ = self.req(method, path, None if body is None else json.dumps(body))
+            return st, json.loads(b)
+        self.app.workspace = "sample"
+        sid = call("POST", "/api/script", {"account": "yt:sample-tech", "body": {}})[1]["id"]
+        st, v = call("GET", "/api/script/" + sid)
+        self.assertEqual((st, v["usual"]["leave_s"], len(v["videos"])), (200, 20.0, 12))
+        body = {"title": "Fan", "hooks": [{"say": "It spins backwards.", "card": "BACKWARDS"}], "beats": [{"say": "On purpose."}], "caption": "Why? #fan"}
+        st, v = call("POST", "/api/script/" + sid, {"body": body, "account": "yt:sample-tech", "seen": v["updated_at"]})
+        self.assertEqual((st, v["check"]["script"]["words"]), (200, 5))
+        mcp_server.Tools(self.app.db).save_script(script=sid, title="Claude's title")
+        st, e = call("POST", "/api/script/" + sid, {"body": body, "account": "yt:sample-tech", "seen": v["updated_at"]})
+        self.assertEqual((st, e["error"]["kind"]), (400, "newer"))              # a stale page can't wipe what Claude wrote
+        self.assertIn("It spins backwards.", call("GET", "/api/script/%s/text" % sid)[1]["text"])
+        pid = call("POST", "/api/script/%s/post" % sid, {})[1]["id"]
+        p = call("GET", "/api/post/" + pid)[1]
+        self.assertEqual((p["state"], p["body"]["youtube"]["title"], "privacy" in p["body"]["youtube"]), ("draft", "Claude's title", False))
+        self.assertEqual(call("POST", "/api/script/%s/delete" % sid, {})[0], 200)
+        self.assertEqual(call("GET", "/api/script/" + sid)[0], 404)
+        for path in ("/api/channel/ig:sample-tech", "/api/video/ig:sample-tech-02", "/api/hooks", "/api/scripts"):
+            self.assertEqual(call("GET", path)[0], 200, path)
 
     def test_google_return_connects(self):
         google_auth.save_client(CLIENT)
